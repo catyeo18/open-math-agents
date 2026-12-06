@@ -323,11 +323,6 @@ lemma dg_ccode (v : Fin R → Fin m) (i : Fin R) : dg m (ccode v) i = v i := by
   rw [Equiv.symm_apply_apply] at this
   rw [this]; rfl
 
-lemma ccode_inj {v w : Fin R → Fin m} (h : ccode v = ccode w) : v = w := by
-  have : finFunctionFinEquiv v = finFunctionFinEquiv w := Fin.ext h
-  exact finFunctionFinEquiv.injective this
-
-/-- The flags of y: bit t * R + p says that the line of type t ∈ U through (p, last) descends. -/
 def gS (U : List ℕ) {N : ℕ} (y : Fin (N + 1) → Fin R → Fin m) : Fin (3 * R) → Fin 2 :=
   fun q => if (q : ℕ) / R ∈ U ∧ DS ((q : ℕ) / R) y ((q : ℕ) % R) then 1 else 0
 
@@ -697,26 +692,10 @@ def c1 (idx : ℕ) : Bool :=
 
 def chk1 : Bool := (List.range NS).all (c1 R m COc rn U RL SI NS)
 
-lemma all_split (f : ℕ → Bool) (a k n : ℕ) (h1 : (List.range' a k).all f = true)
-    (h2 : (List.range' (a + k) n).all f = true) : (List.range' a (k + n)).all f = true := by
-  rw [List.all_eq_true] at h1 h2 ⊢
-  intro x hx
-  rw [List.mem_range'_1] at hx
-  by_cases hxa : x < a + k
-  · exact h1 x (List.mem_range'_1.2 ⟨hx.1, hxa⟩)
-  · exact h2 x (List.mem_range'_1.2 ⟨by omega, by omega⟩)
-
-lemma chk1_of (h : (List.range' 0 NS).all (c1 R m COc rn U RL SI NS) = true) :
-    chk1 R m COc rn U RL SI NS = true := by
-  unfold chk1; rw [List.range_eq_range']; exact h
-
 def c2 : ℕ → Bool := fun idx =>
   decide (gL BL idx < NB) && ((SI.getD idx []).map (gL BL)).isPerm (BS.getD (gL BL idx) [])
 
 def chk2 : Bool := (List.range NS).all (c2 SI BL BS NB)
-
-lemma chk2_of (h : (List.range' 0 NS).all (c2 SI BL BS NB) = true) : chk2 SI BL BS NS NB = true := by
-  unfold chk2; rw [List.range_eq_range']; exact h
 
 def chkV (J : ℕ) : Bool :=
   (List.range NB).all (fun b => gL (VT.getD 0 []) b == 1) &&
@@ -1219,76 +1198,12 @@ def LC : List (ℕ × ℕ) := [(1, 9), (36, 7), (126, 5), (84, 3), (9, 1)]
 def RC : List (ℕ × ℕ) := [(9, 8), (84, 6), (126, 4), (36, 2), (1, 0)]
 
 set_option maxRecDepth 100000 in
-theorem h1_0 : (List.range' 0 50).all (c1 4 3 COc true [1, 2] RL SI 358) = true := by
+theorem h1 : chk1 4 3 COc true [1, 2] RL SI 358 = true := by
   decide +kernel
 
 set_option maxRecDepth 100000 in
-theorem h1_1 : (List.range' 50 50).all (c1 4 3 COc true [1, 2] RL SI 358) = true := by
+theorem h2 : chk2 SI BL BS 358 74 = true := by
   decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem h1_2 : (List.range' 100 50).all (c1 4 3 COc true [1, 2] RL SI 358) = true := by
-  decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem h1_3 : (List.range' 150 50).all (c1 4 3 COc true [1, 2] RL SI 358) = true := by
-  decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem h1_4 : (List.range' 200 50).all (c1 4 3 COc true [1, 2] RL SI 358) = true := by
-  decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem h1_5 : (List.range' 250 50).all (c1 4 3 COc true [1, 2] RL SI 358) = true := by
-  decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem h1_6 : (List.range' 300 50).all (c1 4 3 COc true [1, 2] RL SI 358) = true := by
-  decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem h1_7 : (List.range' 350 8).all (c1 4 3 COc true [1, 2] RL SI 358) = true := by
-  decide +kernel
-
-theorem h1 : chk1 4 3 COc true [1, 2] RL SI 358 = true :=
-  chk1_of 4 3 COc true [1, 2] RL SI 358 (all_split (c1 4 3 COc true [1, 2] RL SI 358) 0 350 8 (all_split (c1 4 3 COc true [1, 2] RL SI 358) 0 300 50 (all_split (c1 4 3 COc true [1, 2] RL SI 358) 0 250 50 (all_split (c1 4 3 COc true [1, 2] RL SI 358) 0 200 50 (all_split (c1 4 3 COc true [1, 2] RL SI 358) 0 150 50 (all_split (c1 4 3 COc true [1, 2] RL SI 358) 0 100 50 (all_split (c1 4 3 COc true [1, 2] RL SI 358) 0 50 50 h1_0 h1_1) h1_2) h1_3) h1_4) h1_5) h1_6) h1_7)
-
-
-set_option maxRecDepth 100000 in
-theorem h2_0 : (List.range' 0 48).all (c2 SI BL BS 74) = true := by
-  decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem h2_1 : (List.range' 48 48).all (c2 SI BL BS 74) = true := by
-  decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem h2_2 : (List.range' 96 48).all (c2 SI BL BS 74) = true := by
-  decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem h2_3 : (List.range' 144 48).all (c2 SI BL BS 74) = true := by
-  decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem h2_4 : (List.range' 192 48).all (c2 SI BL BS 74) = true := by
-  decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem h2_5 : (List.range' 240 48).all (c2 SI BL BS 74) = true := by
-  decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem h2_6 : (List.range' 288 48).all (c2 SI BL BS 74) = true := by
-  decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem h2_7 : (List.range' 336 22).all (c2 SI BL BS 74) = true := by
-  decide +kernel
-
-theorem h2 : chk2 SI BL BS 358 74 = true :=
-  chk2_of SI BL BS 358 74 (all_split (c2 SI BL BS 74) 0 336 22 (all_split (c2 SI BL BS 74) 0 288 48 (all_split (c2 SI BL BS 74) 0 240 48 (all_split (c2 SI BL BS 74) 0 192 48 (all_split (c2 SI BL BS 74) 0 144 48 (all_split (c2 SI BL BS 74) 0 96 48 (all_split (c2 SI BL BS 74) 0 48 48 h2_0 h2_1) h2_2) h2_3) h2_4) h2_5) h2_6) h2_7)
-
 
 set_option maxRecDepth 100000 in
 theorem hV : chkV BS VT 74 15 = true := by decide +kernel

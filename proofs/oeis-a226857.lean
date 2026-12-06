@@ -102,21 +102,19 @@ theorem a226857_good_of (m : ℕ)
 theorem a226857_of_good (m : ℕ) (h : good m) :
     ∃ k, m = fib k ∨ m = 2 * fib k ∨ m = 3 * fib k := by
   obtain ⟨⟨a, b, ⟨ia, rfl⟩, ⟨ib, rfl⟩, hab⟩, ⟨c, d, ⟨ic, rfl⟩, ⟨jd, rfl⟩, hcd⟩⟩ := h
-  rcases lt_or_ge ic 5 with hc | hc
-  · interval_cases ic
-    · exact ⟨0, Or.inl (by rw [← hcd]; simp)⟩
-    · exact ⟨jd, Or.inl (by rw [← hcd]; simp)⟩
-    · exact ⟨jd, Or.inl (by rw [← hcd, show fib 2 = 1 by decide, one_mul])⟩
-    · exact ⟨jd, Or.inr (Or.inl (by rw [← hcd, show fib 3 = 2 by decide]))⟩
-    · exact ⟨jd, Or.inr (Or.inr (by rw [← hcd, show fib 4 = 3 by decide]))⟩
-  · rcases lt_or_ge jd 5 with hd | hd
-    · interval_cases jd
-      · exact ⟨0, Or.inl (by rw [← hcd]; simp)⟩
-      · exact ⟨ic, Or.inl (by rw [← hcd]; simp)⟩
-      · exact ⟨ic, Or.inl (by rw [← hcd, show fib 2 = 1 by decide, mul_one])⟩
-      · exact ⟨ic, Or.inr (Or.inl (by rw [← hcd, show fib 3 = 2 by decide, mul_comm]))⟩
-      · exact ⟨ic, Or.inr (Or.inr (by rw [← hcd, show fib 4 = 3 by decide, mul_comm]))⟩
-    · exact absurd (hcd.trans hab.symm) (a226857_notsum ic jd ia ib hc hd)
+  have small (i j : ℕ) (hi : i < 5) (he : fib i * fib j = m) :
+      ∃ k, m = fib k ∨ m = 2 * fib k ∨ m = 3 * fib k := by
+    interval_cases i
+    · exact ⟨0, Or.inl (by rw [← he]; simp)⟩
+    · exact ⟨j, Or.inl (by rw [← he]; simp)⟩
+    · exact ⟨j, Or.inl (by rw [← he, show fib 2 = 1 by decide, one_mul])⟩
+    · exact ⟨j, Or.inr (Or.inl (by rw [← he, show fib 3 = 2 by decide]))⟩
+    · exact ⟨j, Or.inr (Or.inr (by rw [← he, show fib 4 = 3 by decide]))⟩
+  by_cases hi : ic < 5
+  · exact small ic jd hi hcd
+  by_cases hj : jd < 5
+  · exact small jd ic hj (by simpa [mul_comm] using hcd)
+  exact absurd (hcd.trans hab.symm) (a226857_notsum ic jd ia ib (by omega) (by omega))
 
 -- The explicit enumeration (0-based index).
 def a226857_f (k : ℕ) : ℕ :=
@@ -224,29 +222,12 @@ theorem a226857_nth (k : ℕ) : nth good k = a226857_f k := by
 
 theorem a226857_f_rec (K : ℕ) (hK : 12 ≤ K) :
     a226857_f K = a226857_f (K - 3) + a226857_f (K - 6) := by
-  obtain ⟨m, hm, h | h | h⟩ : ∃ m, 2 ≤ m ∧ (K = 3 * m + 6 ∨ K = 3 * m + 7 ∨ K = 3 * m + 8) :=
-    ⟨K / 3 - 2, by omega, by omega⟩
-  · have A := a226857_f0 (m + 2) (by omega)
-    have B := a226857_f0 (m + 1) (by omega)
-    have C := a226857_f0 m hm
-    have e : fib (m + 2 + 2) = fib (m + 2) + fib (m + 1 + 2) := fib_add_two
-    rw [h, show 3 * m + 6 - 3 = 3 * (m + 1) by omega, show 3 * m + 6 - 6 = 3 * m by omega,
-      show 3 * m + 6 = 3 * (m + 2) by ring, A, B, C, e]
-    ring
-  · have A := a226857_f1 (m + 2) (by omega)
-    have B := a226857_f1 (m + 1) (by omega)
-    have C := a226857_f1 m hm
-    have e : fib (m + 2 + 4) = fib (m + 4) + fib (m + 1 + 4) := fib_add_two
-    rw [h, show 3 * m + 7 - 3 = 3 * (m + 1) + 1 by omega, show 3 * m + 7 - 6 = 3 * m + 1 by omega,
-      show 3 * m + 7 = 3 * (m + 2) + 1 by ring, A, B, C, e]
-    ring
-  · have A := a226857_f2 (m + 2) (by omega)
-    have B := a226857_f2 (m + 1) (by omega)
-    have C := a226857_f2 m hm
-    have e : fib (m + 2 + 2) = fib (m + 2) + fib (m + 1 + 2) := fib_add_two
-    rw [h, show 3 * m + 8 - 3 = 3 * (m + 1) + 2 by omega, show 3 * m + 8 - 6 = 3 * m + 2 by omega,
-      show 3 * m + 8 = 3 * (m + 2) + 2 by ring, A, B, C, e]
-    ring
+  -- Subtracting 3 and 6 preserves the branch and lowers the Fibonacci index.
+  simp only [a226857_f, if_neg (show ¬ K < 6 by omega),
+    if_neg (show ¬ K - 3 < 6 by omega), if_neg (show ¬ K - 6 < 6 by omega),
+    show (K - 3) % 3 = K % 3 by omega, show (K - 6) % 3 = K % 3 by omega,
+    show K / 3 = (K - 6) / 3 + 2 by omega, show (K - 3) / 3 = (K - 6) / 3 + 1 by omega]
+  split_ifs <;> rw [fib_add_two] <;> ring
 
 theorem OMA.solution : type_of% @OMA.S_oeis_a226857.main := by
   intro n hn

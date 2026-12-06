@@ -1,306 +1,19 @@
 import OMAReductions.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1_H3_R1_H1_R1_H1_R3_H3_R2_H2_R1
 import Mathlib
 
-/-! A localized four-terminal bound for unitary-perfect numbers.
-The weighted forest argument is from DPS0340, merged PR 43665.
-The balance identity is from adammcarter, merged reduction on H4. -/
+/-!
+Five simple terminal primes occur below 8600 W when v₃(n) ≥ 6 and there are
+at most W terminals. The submission by @futurum-dev (PR #56699) established
+the original 20000 (W+1) + 1 window. Its binary bound is 13. This proof uses
+a bound of 15, the Euler product for zeta, and four verified tables of rational
+weights. The terminal definition and complete project target are unchanged.
+The forest and rational balance lemmas are imported from the earlier upstream
+Erdős 1052 reductions.
+-/
 
-
-/-! A rational path-weight certificate for the four-leaf case. -/
-namespace FourLeaves
-open Finset
-open OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1 (B_anti B_step one_add_le_B)
-def B (p : ℕ) : ℚ := ((p:ℚ)+1)/((p:ℚ)-1)
-def cost (p : ℕ) : ℚ := (p:ℚ)*(p+1)/((p:ℚ)^2+1)
-def states : Finset ℕ := {5,7,11,13,17,19,23,37,43,67,73,101,103,137,257,401,547,617,823,1009,1021,1093,1459,2017,2467,2917,3083,4111,4933,4937,8167,8221,8821,9623,12101,13633,16333}
-def table (p : ℕ) : ℚ :=
-  if p=5 then 126132861/100000000 else
-  if p=7 then 121331727/100000000 else
-  if p=11 then 1736331/1562500 else
-  if p=13 then 108331899/100000000 else
-  if p=17 then 107349483/100000000 else
-  if p=19 then 54657573/50000000 else
-  if p=23 then 52601353/50000000 else
-  if p=37 then 5206853/5000000 else
-  if p=43 then 102706609/100000000 else
-  if p=67 then 50868219/50000000 else
-  if p=73 then 101470677/100000000 else
-  if p=101 then 101140651/100000000 else
-  if p=103 then 6324321/6250000 else
-  if p=137 then 25252461/25000000 else
-  if p=257 then 25106663/25000000 else
-  if p=401 then 25065661/25000000 else
-  if p=547 then 100283231/100000000 else
-  if p=617 then 100225609/100000000 else
-  if p=823 then 100145693/100000000 else
-  if p=1009 then 100158893/100000000 else
-  if p=1021 then 20023647/20000000 else
-  if p=1093 then 50050283/50000000 else
-  if p=1459 then 25026269/25000000 else
-  if p=2017 then 6253739/6250000 else
-  if p=2467 then 50031847/50000000 else
-  if p=2917 then 100036557/100000000 else
-  if p=3083 then 25009729/25000000 else
-  if p=4111 then 50019243/50000000 else
-  if p=4933 then 20004633/20000000 else
-  if p=4937 then 6251519/6250000 else
-  if p=8167 then 100020367/100000000 else
-  if p=8221 then 100014163/100000000 else
-  if p=8821 then 12501667/12500000 else
-  if p=9623 then 3125433/3125000 else
-  if p=12101 then 12501283/12500000 else
-  if p=13633 then 20001867/20000000 else
-  if p=16333 then 100008123/100000000 else
-  B p
-def value (p : ℕ) : ℚ := if p∈states then table p else B p
-
-def Cert (p K : ℕ) : Prop :=
-  cost p ≤ value p ∧ value p ≤ B p ∧ 2 ≤ K ∧ cost p * B K ≤ value p ∧
-    ∀ j : Fin (K/p+2), 2 ≤ j.val →
-      cost p*value (p*j.val-1) ≤ value p ∨
-        ∃ d : Fin 228, 2 ≤ d.val ∧ d.val < p*j.val-1 ∧ (p*j.val-1)%d.val=0
-instance (p K : ℕ) : Decidable (Cert p K) := by unfold Cert; infer_instance
-set_option maxRecDepth 4096 in
-theorem cert_5 : Cert 5 23 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_7 : Cert 7 26 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_11 : Cert 11 75 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_13 : Cert 13 170 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_17 : Cert 17 117 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_19 : Cert 19 50 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_23 : Cert 23 200 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_37 : Cert 37 137 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_43 : Cert 43 470 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_67 : Cert 67 763 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_73 : Cert 73 1693 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_101 : Cert 101 1260 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_103 : Cert 103 888 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_137 : Cert 137 708 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_257 : Cert 257 5141 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_401 : Cert 401 14435 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_547 : Cert 547 1990 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_617 : Cert 617 3141 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_823 : Cert 823 8230 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_1009 : Cert 1009 3345 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_1021 : Cert 1021 9821 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_1093 : Cert 1093 21859 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_1459 : Cert 1459 5472 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_2017 : Cert 2017 19485 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_2467 : Cert 2467 8635 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_2917 : Cert 2917 87484 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_3083 : Cert 3083 30825 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_4111 : Cert 4111 14122 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_4933 : Cert 4933 69041 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_4937 : Cert 4937 49359 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_8167 : Cert 8167 24623 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_8221 : Cert 8221 99988 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_8821 : Cert 8821 99978 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_9623 : Cert 9623 57722 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_12101 : Cert 12101 99965 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_13633 : Cert 13633 99989 := by decide +kernel
-set_option maxRecDepth 4096 in
-theorem cert_16333 : Cert 16333 99968 := by decide +kernel
-
-set_option maxRecDepth 4096 in
-theorem certified {p : ℕ} (hp : p∈states) : ∃ K, Cert p K := by
-  simp only [states,mem_insert,mem_singleton] at hp
-  rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact ⟨_,cert_5⟩
-  · exact ⟨_,cert_7⟩
-  · exact ⟨_,cert_11⟩
-  · exact ⟨_,cert_13⟩
-  · exact ⟨_,cert_17⟩
-  · exact ⟨_,cert_19⟩
-  · exact ⟨_,cert_23⟩
-  · exact ⟨_,cert_37⟩
-  · exact ⟨_,cert_43⟩
-  · exact ⟨_,cert_67⟩
-  · exact ⟨_,cert_73⟩
-  · exact ⟨_,cert_101⟩
-  · exact ⟨_,cert_103⟩
-  · exact ⟨_,cert_137⟩
-  · exact ⟨_,cert_257⟩
-  · exact ⟨_,cert_401⟩
-  · exact ⟨_,cert_547⟩
-  · exact ⟨_,cert_617⟩
-  · exact ⟨_,cert_823⟩
-  · exact ⟨_,cert_1009⟩
-  · exact ⟨_,cert_1021⟩
-  · exact ⟨_,cert_1093⟩
-  · exact ⟨_,cert_1459⟩
-  · exact ⟨_,cert_2017⟩
-  · exact ⟨_,cert_2467⟩
-  · exact ⟨_,cert_2917⟩
-  · exact ⟨_,cert_3083⟩
-  · exact ⟨_,cert_4111⟩
-  · exact ⟨_,cert_4933⟩
-  · exact ⟨_,cert_4937⟩
-  · exact ⟨_,cert_8167⟩
-  · exact ⟨_,cert_8221⟩
-  · exact ⟨_,cert_8821⟩
-  · exact ⟨_,cert_9623⟩
-  · exact ⟨_,cert_12101⟩
-  · exact ⟨_,cert_13633⟩
-  · exact ⟨_,cert_16333⟩
-
-theorem cost_le {p : ℕ} (hp : 0<p) : cost p ≤ 1+1/(p:ℚ) := by
-  have pos : (0:ℚ) < p := by exact_mod_cast hp
-  unfold cost
-  field_simp
-  nlinarith only [pos]
-
-theorem value_bounds {p : ℕ} (hp : 2≤p) : cost p ≤ value p ∧ value p ≤ B p := by
-  by_cases h : p∈states
-  · obtain ⟨K,hh⟩ := certified h
-    exact ⟨hh.1,hh.2.1⟩
-  · simp only [value,if_neg h]
-    exact ⟨(cost_le (by omega)).trans (one_add_le_B hp),le_rfl⟩
-
-theorem value_step {c p : ℕ} (hc : 5≤c) (hp : p.Prime) (h : 2*c≤p+1) (dv : c∣p+1) :
-    cost c * value p ≤ value c := by
-  have hpos : 0≤cost c := by unfold cost; positivity
-  have up := (value_bounds hp.two_le).2
-  by_cases mem : c∈states
-  · obtain ⟨K,hK⟩ := certified mem
-    by_cases big : K≤p
-    · exact (mul_le_mul_of_nonneg_left (up.trans (B_anti hK.2.2.1 big)) hpos).trans hK.2.2.2.1
-    · obtain ⟨j,eq⟩ := dv
-      have hj : 2≤j := by by_contra! hn; interval_cases j <;> simp_all <;> omega
-      have jK : j < K/c+2 := by
-        have e : c*j ≤ K := by omega
-        have := (Nat.le_div_iff_mul_le (show 0<c by omega)).mpr (show j*c≤K by rwa [Nat.mul_comm])
-        omega
-      have e : c*j-1=p := by omega
-      obtain hw | ⟨d,hd,hlt,hm⟩ := hK.2.2.2.2 ⟨j,jK⟩ hj
-      · simpa only [e] using hw
-      · simp only [e] at hlt hm
-        obtain he | he := (Nat.dvd_prime hp).mp (Nat.dvd_of_mod_eq_zero hm)
-        all_goals omega
-  · rw [show value c = B c from if_neg mem]
-    have nonneg : 0≤value p := (show 0≤cost p by unfold cost; positivity).trans (value_bounds hp.two_le).1
-    exact (mul_le_mul (cost_le (by omega)) up nonneg (show 0 ≤ 1+1/(c:ℚ) by positivity)).trans (B_step (by omega) h)
-
-end FourLeaves
-
-namespace FourSquare
-open Finset
-
-def block (j : ℕ) : ℚ :=
-  ∏ p ∈ (Ico (5+50*j) (5+50*(j+1))).filter Nat.Prime, (1+1/(p:ℚ)^2)
-theorem part_0 : block 0 ≤ 1090422477/1000000000 := by decide +kernel
-theorem part_1 : block 1 ≤ 1001896629/1000000000 := by decide +kernel
-theorem part_2 : block 2 ≤ 1000564176/1000000000 := by decide +kernel
-theorem part_3 : block 3 ≤ 1000314532/1000000000 := by decide +kernel
-theorem part_4 : block 4 ≤ 1000150073/1000000000 := by decide +kernel
-theorem part_5 : block 5 ≤ 1000106871/1000000000 := by decide +kernel
-theorem part_6 : block 6 ≤ 1000083584/1000000000 := by decide +kernel
-theorem part_7 : block 7 ≤ 1000055324/1000000000 := by decide +kernel
-theorem part_8 : block 8 ≤ 1000043279/1000000000 := by decide +kernel
-theorem part_9 : block 9 ≤ 1000039436/1000000000 := by decide +kernel
-theorem part_10 : block 10 ≤ 1000017959/1000000000 := by decide +kernel
-theorem part_11 : block 11 ≤ 1000026840/1000000000 := by decide +kernel
-theorem part_12 : block 12 ≤ 1000022711/1000000000 := by decide +kernel
-theorem part_13 : block 13 ≤ 1000015255/1000000000 := by decide +kernel
-theorem part_14 : block 14 ≤ 1000013093/1000000000 := by decide +kernel
-theorem part_15 : block 15 ≤ 1000010026/1000000000 := by decide +kernel
-theorem part_16 : block 16 ≤ 1000011721/1000000000 := by decide +kernel
-theorem part_17 : block 17 ≤ 1000009202/1000000000 := by decide +kernel
-theorem part_18 : block 18 ≤ 1000009248/1000000000 := by decide +kernel
-theorem part_19 : block 19 ≤ 1000006237/1000000000 := by decide +kernel
-
-def blockBound (j : ℕ) : ℚ :=
-  match j with
-  | 0 => 1090422477/1000000000
-  | 1 => 1001896629/1000000000
-  | 2 => 1000564176/1000000000
-  | 3 => 1000314532/1000000000
-  | 4 => 1000150073/1000000000
-  | 5 => 1000106871/1000000000
-  | 6 => 1000083584/1000000000
-  | 7 => 1000055324/1000000000
-  | 8 => 1000043279/1000000000
-  | 9 => 1000039436/1000000000
-  | 10 => 1000017959/1000000000
-  | 11 => 1000026840/1000000000
-  | 12 => 1000022711/1000000000
-  | 13 => 1000015255/1000000000
-  | 14 => 1000013093/1000000000
-  | 15 => 1000010026/1000000000
-  | 16 => 1000011721/1000000000
-  | 17 => 1000009202/1000000000
-  | 18 => 1000009248/1000000000
-  | 19 => 1000006237/1000000000
-  | _ => 1
-
-theorem part_bound {j : ℕ} (h : j<20) : block j ≤ blockBound j := by
-  interval_cases j
-  · exact part_0
-  · exact part_1
-  · exact part_2
-  · exact part_3
-  · exact part_4
-  · exact part_5
-  · exact part_6
-  · exact part_7
-  · exact part_8
-  · exact part_9
-  · exact part_10
-  · exact part_11
-  · exact part_12
-  · exact part_13
-  · exact part_14
-  · exact part_15
-  · exact part_16
-  · exact part_17
-  · exact part_18
-  · exact part_19
-
-def squareUpper : ℚ := ∏ j ∈ range 20, blockBound j
-theorem end_7 : (1+1/(2:ℚ)^14)*(1+1/(3:ℚ)^7)*(1996/1995)*squareUpper*(126132861/100000000)*(121331727/100000000)*(1736331/1562500)*(107349483/100000000) < 2 := by decide +kernel
-theorem end_6 : (1+1/(2:ℚ)^14)*(1+1/(3:ℚ)^6)*(1996/1995)*squareUpper*(15/13)*(121331727/100000000)*(1736331/1562500)*(107349483/100000000) < 2 := by decide +kernel
-end FourSquare
-
-namespace PrimeChainWidth
-
-open OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1 (two_dvd_of_isUnitaryPerfect)
-open OMA.R_Erdos1052_erdos_1052_R1_H2_R1 (prod_eq_two_mul prod_primeFactors_pow_self)
-
--- The weight identity and the next two inequalities are from the merged
--- reduction Erdos1052.erdos_1052.R1.H2.R1.H1.R1.H3.R1.H4.R1 by adammcarter.
+/- Rational unitary weights and their bounds, from @adammcarter, upstream fafe4f1786. -/
+namespace UnitaryFactorWeights
+open Finset OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1
 theorem weight_eq {n : ℕ} (h : Erdos1052.IsUnitaryPerfect n) :
     (1 + 1 / (2 : ℚ) ^ n.factorization 2) *
       ∏ q ∈ n.primeFactors.erase 2, (1 + 1 / (q : ℚ) ^ n.factorization q) = 2 := by
@@ -342,734 +55,762 @@ theorem factor_le_two {q e : ℕ} (hq : 1 ≤ q) (he : 2 ≤ e) :
   have := one_div_le_one_div_of_le h0 h1
   linarith
 
-theorem odd_square_step {x : ℚ} (hx : 5 ≤ x) :
-    (1 + 1 / x ^ 2) * (1 + 1 / (2 * (x + 2) - 3)) ≤ 1 + 1 / (2 * x - 3) := by
-  have h0 : 0 < x := by linarith
-  have h1 : 0 < 2 * (x + 2) - 3 := by linarith
-  have h2 : 0 < 2 * x - 3 := by linarith
-  have frac {u : ℚ} (hu : 0 < u) : 1 + 1/u = (u+1)/u := by rw [add_div, div_self hu.ne']
-  rw [frac (sq_pos_of_pos h0), frac h1, frac h2, div_mul_div_comm,
-    div_le_div_iff₀ (mul_pos (sq_pos_of_pos h0) h1) h2]
-  nlinarith
-
-theorem odd_square_tail (T : Finset ℕ) : ∀ A : ℕ, 5 ≤ A →
-    (∀ u ∈ T, u % 2 = 1 ∧ A ≤ u) →
-    ∏ u ∈ T, (1 + 1 / (u : ℚ)^2) ≤ 1 + 1 / (2 * (A : ℚ) - 3) := by
-  induction T using Finset.induction_on_min with
-  | empty =>
-    intro A hA _
-    simp only [Finset.prod_empty, le_add_iff_nonneg_right]
-    have ha : (5 : ℚ) ≤ A := by exact_mod_cast hA
-    exact div_nonneg (by norm_num) (by linarith)
-  | insert a s hmin ih =>
-    intro A hA hall
-    have ha := hall a (Finset.mem_insert_self a s)
-    have has : a ∉ s := fun h => (lt_irrefl a) (hmin _ h)
-    have htail := ih (a+2) (by omega) (fun u hu => by
-      obtain ⟨hodd, _⟩ := hall u (Finset.mem_insert_of_mem hu)
-      have := hmin u hu
-      exact ⟨hodd, by omega⟩)
-    have haA : (A : ℚ) ≤ a := by exact_mod_cast ha.2
-    have hAq : (5 : ℚ) ≤ A := by exact_mod_cast hA
-    push_cast at htail
-    have hrec : 1 / (2 * (a : ℚ) - 3) ≤ 1 / (2 * (A : ℚ) - 3) :=
-      one_div_le_one_div_of_le (by linarith) (by linarith)
-    rw [Finset.prod_insert has]
-    exact (mul_le_mul_of_nonneg_left htail (by positivity)).trans
-      ((odd_square_step (by linarith : 5 ≤ (a : ℚ))).trans
-        (by linarith))
+-- Section 2. Products of 1 + 1/u^2 over u = 5 mod 6.
 
 
-end PrimeChainWidth
+end UnitaryFactorWeights
 
--- Weighted forest inequality from merged reduction 43665 by DPS0340.
-namespace FourLeaves
-theorem path_bound_w (g : ℕ → ℕ) (α β : ℕ → ℚ) : ∀ (n : ℕ) (P : Finset ℕ), P.card = n →
-    (∀ p ∈ P, 0 < α p) →
-    (∀ p ∈ P, g p ∈ P → g p < p) →
-    (∀ p ∈ P, ∀ p' ∈ P, g p ∈ P → g p = g p' → p = p') →
-    (∀ p ∈ P, α p ≤ β p) →
-    (∀ p ∈ P, g p ∈ P → α (g p) * β p ≤ β (g p)) →
-    ∏ p ∈ P, α p ≤ ∏ q ∈ P.filter (fun q => g q ∉ P), β q := by
-  intro n
-  induction n with
-  | zero =>
-    intro P hP _ _ _ _ _
-    rw [Finset.card_eq_zero.mp hP]
-    simp
-  | succ n ih =>
-    intro P hcard hαpos hlt hinj hβ hstep
-    have hne : P.Nonempty := Finset.card_pos.mp (by omega)
-    obtain ⟨q, hqP, hqmin⟩ : ∃ q ∈ P, ∀ p ∈ P, q ≤ p :=
-      ⟨P.min' hne, Finset.min'_mem P hne, fun p hp => Finset.min'_le P p hp⟩
-    have hgq : g q ∉ P := fun h => absurd (hqmin _ h) (not_le.mpr (hlt q hqP h))
-    have hβpos : ∀ p ∈ P, 0 < β p := fun p hp => lt_of_lt_of_le (hαpos p hp) (hβ p hp)
-    have hmem : ∀ x, x ∈ P.erase q → x ∈ P := fun x hx => Finset.mem_of_mem_erase hx
-    have ih' := ih (P.erase q) (by rw [Finset.card_erase_of_mem hqP, hcard]; rfl)
-      (fun p hp => hαpos p (hmem p hp))
-      (fun p hp hg => hlt p (hmem p hp) (hmem _ hg))
-      (fun p hp p' hp' hg he => hinj p (hmem p hp) p' (hmem p' hp') (hmem _ hg) he)
-      (fun p hp => hβ p (hmem p hp))
-      (fun p hp hg => hstep p (hmem p hp) (hmem _ hg))
-    have hqL : q ∈ P.filter (fun q => g q ∉ P) := Finset.mem_filter.mpr ⟨hqP, hgq⟩
-    have hrest0 : 0 ≤ ∏ x ∈ (P.filter (fun q => g q ∉ P)).erase q, β x :=
-      Finset.prod_nonneg fun x hx =>
-        (hβpos x (Finset.mem_filter.mp (Finset.mem_of_mem_erase hx)).1).le
-    have hq0 : 0 ≤ α q := (hαpos q hqP).le
-    have key : α q * ∏ x ∈ (P.erase q).filter (fun x => g x ∉ P.erase q), β x ≤
-        β q * ∏ x ∈ (P.filter (fun q => g q ∉ P)).erase q, β x := by
-      by_cases hpar : ∃ p ∈ P, g p = q
-      · obtain ⟨p, hpP, hpq⟩ := hpar
-        have hpne : p ≠ q := by
-          intro h
-          have := hlt p hpP (hpq ▸ hqP)
-          omega
-        have hset : (P.erase q).filter (fun x => g x ∉ P.erase q) =
-            insert p ((P.filter (fun q => g q ∉ P)).erase q) := by
-          ext x
-          simp only [Finset.mem_filter, Finset.mem_erase, Finset.mem_insert, not_and]
-          constructor
-          · rintro ⟨⟨hxq, hxP⟩, hx⟩
-            by_cases hgx : g x = q
-            · left
-              exact (hinj p hpP x hxP (hpq ▸ hqP) (hpq.trans hgx.symm)).symm
-            · right
-              exact ⟨hxq, hxP, fun h => hx hgx h⟩
-          · rintro (rfl | ⟨hxq, hxP, hx⟩)
-            · exact ⟨⟨hpne, hpP⟩, fun h => absurd hpq h⟩
-            · exact ⟨⟨hxq, hxP⟩, fun _ h => hx h⟩
-        have hnotin : p ∉ (P.filter (fun q => g q ∉ P)).erase q := by
-          intro h
-          exact (Finset.mem_filter.mp (Finset.mem_of_mem_erase h)).2 (hpq ▸ hqP)
-        rw [hset, Finset.prod_insert hnotin, ← mul_assoc]
-        refine mul_le_mul_of_nonneg_right ?_ hrest0
-        have := hstep p hpP (hpq ▸ hqP)
-        rwa [hpq] at this
-      · have hset : (P.erase q).filter (fun x => g x ∉ P.erase q) =
-            (P.filter (fun q => g q ∉ P)).erase q := by
-          ext x
-          simp only [Finset.mem_filter, Finset.mem_erase, not_and]
-          constructor
-          · rintro ⟨⟨hxq, hxP⟩, hx⟩
-            exact ⟨hxq, hxP, fun h => hx (fun hgx => hpar ⟨x, hxP, hgx⟩) h⟩
-          · rintro ⟨hxq, hxP, hx⟩
-            exact ⟨⟨hxq, hxP⟩, fun _ h => hx h⟩
-        rw [hset]
-        exact mul_le_mul_of_nonneg_right (hβ q hqP) hrest0
-    calc ∏ p ∈ P, α p
-        = α q * ∏ p ∈ P.erase q, α p := (Finset.mul_prod_erase P α hqP).symm
-      _ ≤ α q * ∏ x ∈ (P.erase q).filter (fun x => g x ∉ P.erase q), β x :=
-          mul_le_mul_of_nonneg_left ih' hq0
-      _ ≤ β q * ∏ x ∈ (P.filter (fun q => g q ∉ P)).erase q, β x := key
-      _ = ∏ q ∈ P.filter (fun q => g q ∉ P), β q :=
-          Finset.mul_prod_erase (P.filter (fun q => g q ∉ P)) β hqL
+/- A general positive vertex factor can replace the simple-prime weight in
+the path-product bound. The proof multiplies the inequalities over the image
+of the successor map and cancels the potential of all nonterminal vertices.
+The arithmetic construction of the map and terminal condition use the merged
+Erdős 1052 R1.H2.R1.H1.R1 reduction. -/
+namespace UnitaryWeightedTransfer
+open Finset OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1
 
-
-end FourLeaves
-
-namespace CoreBoundary
-open Finset
-open OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1_H3_R1
-theorem shift_support {n : ℕ} (hn : Erdos1052.IsUnitaryPerfect n) (S : Finset ℕ)
-    (hS : ∀ p, p ∈ S ↔ p.Prime ∧ p ≠ 2 ∧ p^2 ∣ n) :
-    let P := (n.primeFactors.erase 2).filter (fun p => p ∉ S)
-    ((insert 2 S).biUnion (fun r => (r^n.factorization r+1).primeFactors.erase 2)) ⊆
-      S ∪ P.filter (fun c => ∀ p ∈ P, ¬c ∣ p+1) := by
+theorem path_product (P : Finset ℕ) (g : ℕ → ℕ) (cost β : ℕ → ℚ)
+    (hc : ∀ p ∈ P, 0 < cost p) (hb : ∀ p ∈ P, cost p ≤ β p)
+    (hinj : ∀ p ∈ P, ∀ q ∈ P, g p ∈ P → g p=g q → p=q)
+    (hstep : ∀ p ∈ P, g p ∈ P → cost (g p)*β p ≤ β (g p)) :
+    ∏ p ∈ P, cost p ≤ ∏ q ∈ P.filter (fun q => g q ∉ P), β q := by
   classical
-  intro P c hc
-  obtain ⟨r,hr,hd⟩ := mem_biUnion.mp hc
-  obtain ⟨hc2,hcf⟩ := mem_erase.mp hd
-  obtain ⟨pc,dvdshift,_⟩ := Nat.mem_primeFactors.mp hcf
-  have rpf : r ∈ n.primeFactors := by
-    rcases mem_insert.mp hr with rfl | hr'
-    · exact Nat.mem_primeFactors.mpr ⟨Nat.prime_two,
-        OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1.two_dvd_of_isUnitaryPerfect hn,hn.2.ne'⟩
-    · have rp := (hS r).mp hr'
-      exact Nat.mem_primeFactors.mpr ⟨rp.1,(dvd_pow_self r (by decide : 2 ≠ 0)).trans rp.2.2,hn.2.ne'⟩
-  rw [add_comm] at dvdshift
-  have hcn := dvd_of_dvd_two_mul (cop2 pc hc2) (dvd_two_mul_of_src hn rpf dvdshift)
-  by_cases hrpt : c ∈ S
-  · exact mem_union_left _ hrpt
-  apply mem_union_right
-  have hcP : c ∈ P := mem_filter.mpr ⟨mem_erase.mpr ⟨hc2,Nat.mem_primeFactors.mpr ⟨pc,hcn,hn.2.ne'⟩⟩,hrpt⟩
-  refine mem_filter.mpr ⟨hcP,?_⟩
-  intro p hp hit
-  obtain ⟨hpf,hpS⟩ := mem_filter.mp hp
-  obtain ⟨hp2,hpn⟩ := mem_erase.mp hpf
-  have pp := Nat.prime_of_mem_primeFactors hpn
-  have ep := fact_pos hpn
-  have en : ¬2 ≤ n.factorization p := fun h => hpS ((hS p).mpr ⟨pp,hp2,(pp.pow_dvd_iff_le_factorization hn.2.ne').mpr h⟩)
-  have div : c ∣ 1+p^n.factorization p := by rwa [show n.factorization p=1 by omega,pow_one,add_comm]
-  have ne : r ≠ p := by
-    rintro rfl
-    exact (mem_insert.mp hr).elim hp2 hpS
-  have sq := two_src hn rpf hpn ne dvdshift div
-  exact hrpt ((hS c).mpr ⟨pc,hc2,(pc.pow_dvd_iff_le_factorization hn.2.ne').mpr (le_fact_of_sq hn.2.ne' pc hc2 sq)⟩)
-
-
-end CoreBoundary
-
-
-namespace FourLeaves
-open Finset
-open OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1 (B_anti)
-
-def adjusted (six : Bool) (p : ℕ) : ℚ :=
-  if six && (p == 5) then cost 5 else value p
-
-def firstRank (six : Bool) : ℚ := if six then 15/13 else 126132861/100000000
-def secondRank : ℚ := 121331727/100000000
-def thirdRank : ℚ := 1736331/1562500
-def fourthRank : ℚ := 107349483/100000000
-
-theorem adjusted_basic (six : Bool) {p : ℕ} (hp : 5 ≤ p) :
-    cost p ≤ adjusted six p ∧ adjusted six p ≤ value p := by
-  by_cases e : p=5
-  · subst p; cases six <;> simpa [adjusted] using (show cost 5 ≤ value 5 from (value_bounds (by decide +kernel)).1)
-  · simp [adjusted,e,(value_bounds (p:=p) (by omega)).1]
-
-theorem adjusted_edge (six : Bool) {c p : ℕ} (hc : 5 ≤ c) (hp : p.Prime)
-    (grow : 2*c ≤ p+1) (hd : c ∣ p+1) (hn : six=true → c ≠ 5) :
-    cost c * adjusted six p ≤ adjusted six c := by
-  have le := (mul_le_mul_of_nonneg_left (adjusted_basic six (p:=p) (by omega)).2
-      (show 0 ≤ cost c by unfold cost; positivity)).trans (value_step hc hp grow hd)
-  cases six <;> simp_all [adjusted]
-
-theorem ordinary_rank (six : Bool) {p : ℕ} (pr : p.Prime) (low : 5 ≤ p)
-    (h5 : p ≠ 5) (h7 : p ≠ 7) (h11 : p ≠ 11) (h13 : p ≠ 13) (h19 : p ≠ 19) :
-    adjusted six p ≤ fourthRank := by
-  refine (adjusted_basic six low).2.trans ?_
-  by_cases big : 29 ≤ p
-  · have cap := (value_bounds pr.two_le).2.trans (B_anti (by decide +kernel : 2 ≤ 29) big)
-    exact cap.trans (by decide +kernel)
-  · have possible : p=17 ∨ p=23 := by
-      have upper : p ≤ 28 := by omega
-      interval_cases p <;> norm_num at *
-    rcases possible with rfl | rfl <;> decide +kernel
-
-
-theorem ranked_product (T : Finset ℕ) (six : Bool) (width : T.card ≤ 4)
-    (info : ∀ p ∈ T, p.Prime ∧ 5 ≤ p) (a : 5 ∈ T → 19 ∉ T) (b : 7 ∈ T → 13 ∉ T) :
-    T.prod (adjusted six) ≤ firstRank six*secondRank*thirdRank*fourthRank := by
-  classical
-  let u : ℕ := if 5 ∈ T then 5 else 19
-  let v : ℕ := if 7 ∈ T then 7 else 13
-  have hu (p : ℕ) (hp : p ∈ T) : p=u ↔ p=5 ∨ p=19 := by
-    by_cases h : 5 ∈ T
-    · simp only [u,if_pos h]
-      exact ⟨Or.inl,fun e => e.resolve_right (fun eq => a h (eq ▸ hp))⟩
-    · simp only [u,if_neg h]
-      exact ⟨Or.inr,fun e => e.resolve_left (fun eq => h (eq ▸ hp))⟩
-  have hv (p : ℕ) (hp : p ∈ T) : p=v ↔ p=7 ∨ p=13 := by
-    by_cases h : 7 ∈ T
-    · simp only [v,if_pos h]
-      exact ⟨Or.inl,fun e => e.resolve_right (fun eq => b h (eq ▸ hp))⟩
-    · simp only [v,if_neg h]
-      exact ⟨Or.inr,fun e => e.resolve_left (fun eq => h (eq ▸ hp))⟩
-  let r := fourthRank
-  have r1 : 1 ≤ r := by decide +kernel
-  have r0 : 0 < r := lt_of_lt_of_le zero_lt_one r1
-  have f1 : r ≤ firstRank six := by cases six <;> decide +kernel
-  have f2 : r ≤ secondRank := by decide +kernel
-  have f3 : r ≤ thirdRank := by decide +kernel
-  have one (t : ℚ) (h : r ≤ t) : 1 ≤ t/r := (one_le_div r0).mpr h
-  have spike (i : ℕ) (t : ℚ) (h : r ≤ t) :
-      (∏ p ∈ T, if p=i then t/r else 1) ≤ t/r := by
-    by_cases mem : i ∈ T
-    · rw [← mul_prod_erase T _ mem]
-      have eq : (∏ p ∈ T.erase i, if p=i then t/r else 1)=1 :=
-        prod_eq_one fun p hp => if_neg (ne_of_mem_erase hp)
-      simp [eq]
-    · simpa [mem] using one t h
-  have point (p : ℕ) (hp : p ∈ T) : adjusted six p ≤ r *
-        (if p=u then firstRank six/r else 1) *
-        (if p=v then secondRank/r else 1) *
-        (if p=11 then thirdRank/r else 1) := by
-    rw [if_congr (hu p hp) rfl rfl, if_congr (hv p hp) rfl rfl]
-    dsimp only [r]
-    by_cases h1 : p=5 ∨ p=19
-    · rcases h1 with rfl | rfl <;> cases six <;> decide +kernel
-    by_cases h2 : p=7 ∨ p=13
-    · rcases h2 with rfl | rfl <;> cases six <;> decide +kernel
-    by_cases h3 : p=11
-    · subst p; cases six <;> decide +kernel
-    simp only [if_neg h1,if_neg h2,if_neg h3,mul_one]
-    exact ordinary_rank six (info p hp).1 (info p hp).2
-      (fun e => h1 (Or.inl e)) (fun e => h2 (Or.inl e)) h3
-      (fun e => h2 (Or.inr e)) (fun e => h1 (Or.inr e))
-  have z (p : ℕ) (hp : p ∈ T) : 0 ≤ adjusted six p :=
-    (show 0 ≤ cost p by unfold cost; positivity).trans (adjusted_basic six (info p hp).2).1
-  have prod := prod_le_prod z point
-  simp only [prod_mul_distrib,prod_const] at prod
-  have nsp (i : ℕ) (t : ℚ) (h : r ≤ t) :
-      0 ≤ ∏ p ∈ T, if p=i then t/r else 1 :=
-    prod_nonneg fun p _ => by split <;> first | exact zero_le_one.trans (one t h) | norm_num
-  have m1 := mul_le_mul (pow_le_pow_right₀ r1 width) (spike u _ f1) (nsp u _ f1) (pow_nonneg r0.le 4)
-  have m2 := mul_le_mul m1 (spike v _ f2) (nsp v _ f2)
-    (mul_nonneg (pow_nonneg r0.le 4) (zero_le_one.trans (one _ f1)))
-  have m3 := mul_le_mul m2 (spike 11 _ f3) (nsp 11 _ f3)
-    (mul_nonneg (mul_nonneg (pow_nonneg r0.le 4) (zero_le_one.trans (one _ f1))) (zero_le_one.trans (one _ f2)))
-  exact (prod.trans m3).trans_eq (by dsimp [r]; field_simp [show fourthRank ≠ 0 from r0.ne'])
-
-end FourLeaves
-
-
-namespace FourSquare
-open Finset
-
-def sqCost (p : ℕ) : ℚ := 1+1/(p:ℚ)^2
-
-theorem square_envelope {R : Finset ℕ} (info : ∀ p ∈ R, p.Prime ∧ 5 ≤ p) :
-    R.prod sqCost ≤ (1996/1995)*squareUpper := by
-  classical
-  let small (j : ℕ) := R.filter (fun p => p<5+50*j)
-  have pos (p : ℕ) : 1 ≤ sqCost p := le_add_of_nonneg_right (by positivity)
-  have smaller : ∀ j, j ≤ 20 → (small j).prod sqCost ≤ ∏ i ∈ range j, blockBound i := by
-    intro j
-    induction j with
-    | zero =>
-      intro _
-      have emp : small 0=∅ := by
-        apply eq_empty_iff_forall_notMem.mpr
-        intro p hp
-        obtain ⟨mem,lo⟩ := mem_filter.mp hp
-        have := (info p mem).2
-        omega
-      simp [emp]
-    | succ j ih =>
-      intro hj
-      let D := (Ico (5+50*j) (5+50*(j+1))).filter Nat.Prime
-      have sub : small (j+1) ⊆ small j ∪ D := by
-        intro p hp
-        obtain ⟨mem,lo⟩ := mem_filter.mp hp
-        by_cases a : p<5+50*j
-        · exact mem_union_left _ (mem_filter.mpr ⟨mem,a⟩)
-        · exact mem_union_right _ (mem_filter.mpr ⟨mem_Ico.mpr ⟨by omega,lo⟩,(info p mem).1⟩)
-      have dis : Disjoint (small j) D := disjoint_left.mpr fun p hp hd =>
-        (not_lt_of_ge (mem_Ico.mp (mem_filter.mp hd).1).1) (mem_filter.mp hp).2
-      have le := prod_le_prod_of_subset_of_one_le (f:=sqCost) sub
-        (fun p _ => zero_le_one.trans (pos p)) (fun p _ _ => pos p)
-      rw [prod_union dis] at le
-      rw [prod_range_succ]
-      refine le.trans (mul_le_mul (ih (by omega)) (part_bound (j:=j) (by omega))
-        (prod_nonneg fun p _ => zero_le_one.trans (pos p)) ?_)
-      exact (prod_nonneg fun p _ => zero_le_one.trans (pos p)).trans (ih (by omega))
-  let S := small 20
-  let T := R \ S
-  have tail := PrimeChainWidth.odd_square_tail T 999 (by decide) (fun p hp => by
-    obtain ⟨mem,exc⟩ := mem_sdiff.mp hp
-    have ip := info p mem
-    refine ⟨Nat.odd_iff.mp (ip.1.odd_of_ne_two (by omega)),?_⟩
-    have : ¬p<5+50*20 := fun h => exc (mem_filter.mpr ⟨mem,h⟩)
-    omega)
-  change T.prod sqCost ≤ _ at tail
-  norm_num at tail
-  have eq : R=T ∪ S := (sdiff_union_of_subset (filter_subset _ _)).symm
-  rw [eq, prod_union sdiff_disjoint]
-  exact mul_le_mul tail (smaller 20 (by decide))
-    (prod_nonneg fun p _ => zero_le_one.trans (pos p)) (by norm_num)
-
-end FourSquare
-
-
-namespace FourLeaves
-open Finset
-
-theorem forest {P : Finset ℕ} (six : Bool) (hp : ∀ p ∈ P, p.Prime ∧ 5 ≤ p)
-    (unique : ∀ c ∈ P, ∀ p ∈ P, ∀ q ∈ P, c ∣ p+1 → c ∣ q+1 → p=q)
-    (five : six=true → 5 ∈ P → ∀ p ∈ P, ¬5 ∣ p+1) :
-    P.prod cost ≤ (P.filter (fun p => ∀ c ∈ P, ¬c ∣ p+1)).prod (adjusted six) := by
-  classical
-  let g := fun p : ℕ => if h : ∃ c ∈ P,c ∣ p+1 then h.choose else 0
-  have spec (p : ℕ) (hg : g p ∈ P) : g p ∣ p+1 := by
-    by_cases he : ∃ c ∈ P,c ∣ p+1
-    · simpa [g,he] using he.choose_spec.2
-    · simp [g,he] at hg
-      have := (hp 0 hg).2
-      omega
-  have grow {c p : ℕ} (hc : c ∈ P) (hp' : p ∈ P) (hd : c ∣ p+1) :
-      2*c ≤ p+1 := OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1.two_mul_le
-        (hp c hc).1 (by have := (hp c hc).2; omega) (hp p hp').1 (by have := (hp p hp').2; omega) hd
-  have tEq : P.filter (fun p => g p ∉ P)=P.filter (fun p => ∀ c ∈ P,¬c ∣ p+1) := by
-    ext p
-    simp only [mem_filter]
-    apply and_congr_right
-    intro _
-    constructor
-    · intro hg c hc d
-      have he : ∃ c ∈ P,c ∣ p+1 := ⟨c,hc,d⟩
-      exact hg (by simpa [g,he] using he.choose_spec.1)
-    · intro h hg
-      exact h _ hg (spec p hg)
-  rw [← tEq]
-  apply path_bound_w g cost (adjusted six) P.card P rfl
-  · intro p h; have : (0:ℚ)<p := by exact_mod_cast (hp p h).1.pos
-    unfold cost; positivity
-  · intro p h hg
-    have := grow hg h (spec p hg)
-    have := (hp _ hg).2
-    omega
-  · intro p h q hq hg eq
-    exact unique _ hg p h q hq (spec p hg) (eq ▸ spec q (eq ▸ hg))
-  · intro p h; exact (adjusted_basic six (hp p h).2).1
-  · intro p h hg
-    exact adjusted_edge six (hp _ hg).2 (hp p h).1 (grow hg h (spec p hg)) (spec p hg)
-      (fun hs e => five hs (e ▸ hg) p h (e ▸ spec p hg))
-
-theorem binom_tail (x : ℚ) (hx : 0 ≤ x) (k : ℕ) :
-    (1+x)^k * (1-(k:ℚ)*x) ≤ 1 := by
-  induction k with
-  | zero => simp
-  | succ k ih =>
-    rw [pow_succ, Nat.cast_succ, mul_assoc]
-    have h : (1+x)*(1-((k:ℚ)+1)*x) ≤ 1-(k:ℚ)*x := by
-      nlinarith [mul_nonneg (show 0 ≤ (k:ℚ)+1 by positivity) (sq_nonneg x)]
-    exact (mul_le_mul_of_nonneg_left h (pow_nonneg (by linarith) k)).trans ih
-
-theorem ranked_near {P : Finset ℕ} (six : Bool) (W : ℕ) (hp : ∀ p ∈ P, p.Prime ∧ 5 ≤ p) :
-    let L := P.filter (fun p => ∀ c ∈ P, ¬c ∣ p+1)
-    L.card ≤ W → (L.filter (fun p => p ≤ 20000*(W+1)+1)).card ≤ 4 →
-    L.prod (adjusted six) ≤ firstRank six*secondRank*thirdRank*fourthRank*(10000/9999) := by
-  classical
-  intro L hw hn
-  let S := L.filter (fun p => p ≤ 20000*(W+1)+1)
-  let T := L \ S
-  have ssub : S ⊆ L := filter_subset _ _
-  have tsub : T ⊆ L := sdiff_subset
-  have lip (p : ℕ) (h : p ∈ L) := hp p (mem_filter.mp h).1
-  have rank := ranked_product S six hn (fun p h => lip p (ssub h))
-    (fun h5 h19 => (mem_filter.mp (ssub h19)).2 5 (mem_filter.mp (ssub h5)).1 (by decide))
-    (fun h7 h13 => (mem_filter.mp (ssub h13)).2 7 (mem_filter.mp (ssub h7)).1 (by decide))
-  let x : ℚ := 1/(10000*((W:ℚ)+1))
-  have hx : 0<x := by dsimp [x]; positivity
-  have lx : (W:ℚ)*x ≤ 1/10000 := by
-    dsimp [x]
-    rw [mul_one_div,div_le_div_iff₀ (by positivity) (by norm_num)]
-    linarith
-  have point (p : ℕ) (ht : p ∈ T) : adjusted six p ≤ 1+x := by
-    obtain ⟨hl,hs⟩ := mem_sdiff.mp ht
-    have large : 20000*(W+1)+1 < p := by
-      by_contra! h
-      exact hs (mem_filter.mpr ⟨hl,h⟩)
-    have rlarge : 20000*((W:ℚ)+1)+1 ≤ p := by exact_mod_cast large.le
-    have le := ((adjusted_basic six (lip p hl).2).2).trans (value_bounds (lip p hl).1.two_le).2
-    refine le.trans ?_
-    dsimp [B,x]
-    have pp : 0<(p:ℚ)-1 := by linarith
-    rw [div_le_iff₀ pp,add_mul,one_mul,one_div_mul_eq_div]
-    have ht : (2:ℚ) ≤ ((p:ℚ)-1)/(10000*((W:ℚ)+1)) := by
-      rw [le_div_iff₀ (by positivity)]
-      linarith
-    linarith
-  have le := prod_le_prod (fun p ht => (show 0 ≤ cost p by unfold cost; positivity).trans
-      (adjusted_basic six (lip p (tsub ht)).2).1) point
-  rw [prod_const] at le
-  have kc := (card_le_card tsub).trans hw
-  have pw := pow_le_pow_right₀ (by linarith : 1 ≤ 1+x) kc
-  have bin := binom_tail x hx.le W
-  have small : (1+x)^W ≤ (10000/9999:ℚ) := by
-    have hm := mul_le_mul_of_nonneg_left (show (9999/10000:ℚ) ≤ 1-(W:ℚ)*x by linarith) (pow_nonneg (by linarith : 0 ≤ 1+x) W)
-    linarith
-  have eq : L=S ∪ T := (union_sdiff_of_subset ssub).symm
-  have dis : Disjoint S T := disjoint_left.mpr fun p hs ht => (mem_sdiff.mp ht).2 hs
-  rw [eq,prod_union dis]
-  exact mul_le_mul rank (le.trans (pw.trans small))
-    (prod_nonneg fun p ht => (show 0 ≤ cost p by unfold cost; positivity).trans
-      (adjusted_basic six (lip p (tsub ht)).2).1)
-    (by cases six <;> decide +kernel)
-
-end FourLeaves
-
-
-namespace FourLeaves
-open Finset FourSquare PrimeChainWidth
-
-def cutoff (e : ℕ) : ℕ := if e=6 then 3 else if e=7 then 12 else 10
-
-theorem weighted_balance {n : ℕ} {S : Finset ℕ} (hn : Erdos1052.IsUnitaryPerfect n)
-    (hS : ∀ p, p ∈ S ↔ p.Prime ∧ p ≠ 2 ∧ p^2 ∣ n) (h3 : 3 ∈ S)
-    (he3 : 6 ≤ n.factorization 3) (Wmax : ℕ) :
-    let P := (n.primeFactors.erase 2).filter (fun p => p ∉ S)
-    let L := P.filter (fun p => ∀ c ∈ P, ¬c ∣ p+1)
-    L.card ≤ Wmax → (L.filter (fun p => p ≤ 20000*(Wmax+1)+1)).card ≤ 4 →
-      padicValNat 2 n ≤ cutoff (n.factorization 3) := by
-  classical
-  let T := n.primeFactors.erase 2
-  let P := T.filter (fun p => p ∉ S)
-  let R := T.filter (fun p => p ∈ S)
-  let W (q : ℕ) := 1 + 1 / (q : ℚ)^n.factorization q
-  let L := P.filter (fun p => ∀ c ∈ P, ¬c ∣ p+1)
-  change L.card ≤ Wmax → (L.filter _).card ≤ 4 → _
-  intro hw hnear
-  by_contra! hbig
-  have htp : ∀ q ∈ T, q.Prime ∧ q ≠ 2 ∧ q ∈ n.primeFactors := by
+  let Q := P.filter fun p => g p ∈ P
+  let I := Q.image g
+  have hQP : Q ⊆ P := Finset.filter_subset _ _
+  have hIP : I ⊆ P := by
     intro q hq
-    have hpf := Finset.mem_of_mem_erase hq
-    exact ⟨Nat.prime_of_mem_primeFactors hpf, Finset.ne_of_mem_erase hq, hpf⟩
-  have hmin : ∀ q ∈ T, q ≠ 3 → 5 ≤ q := by
-    intro q hq h3q
-    obtain ⟨hprime, hne, _⟩ := htp q hq
-    have := hprime.two_le
-    have ho := hprime.eq_two_or_odd
-    omega
-  have hPmin : ∀ q ∈ P, 5 ≤ q := by
-    intro q hq
-    obtain ⟨ht, hns⟩ := Finset.mem_filter.mp hq
-    exact hmin q ht (fun e => hns (e ▸ h3))
+    obtain ⟨p,hp,rfl⟩ := Finset.mem_image.mp hq
+    exact (Finset.mem_filter.mp hp).2
+  have hgi : Set.InjOn g (↑Q : Set ℕ) := fun p hp q hq he =>
+    hinj p (hQP hp) q (hQP hq) (Finset.mem_filter.mp hp).2 he
+  have hcI (f : ℕ → ℚ) : ∏ q∈I, f q = ∏ p∈Q, f (g p) := Finset.prod_image hgi
+  have hβp (p : ℕ) (hp : p∈P) : 0<β p := (hc p hp).trans_le (hb p hp)
+  have hf : ∏ p∈Q, (cost (g p)*β p) ≤ ∏ p∈Q, β (g p) := by
+    apply Finset.prod_le_prod
+    · intro p hp
+      exact mul_nonneg (hc _ (Finset.mem_filter.mp hp).2).le (hβp p (hQP hp)).le
+    · intro p hp
+      exact hstep p (hQP hp) (Finset.mem_filter.mp hp).2
+  rw [Finset.prod_mul_distrib,←hcI cost,←hcI β] at hf
+  have hrest : ∏ p∈P\I, cost p ≤ ∏ p∈P\I, β p := by
+    apply Finset.prod_le_prod
+    · exact fun p hp => (hc p (Finset.mem_sdiff.mp hp).1).le
+    · exact fun p hp => hb p (Finset.mem_sdiff.mp hp).1
+  have hQpos := Finset.prod_pos (s:=Q) (fun p hp => hβp p (hQP hp))
+  have hcomp : P\Q = P.filter (fun p => g p ∉ P) := by ext p; simp [Q]; tauto
+  rw [←hcomp]
+  apply le_of_mul_le_mul_right _ hQpos
+  calc
+    (∏ p∈P, cost p)*(∏ p∈Q, β p) =
+        (∏ p∈P\I, cost p)*((∏ p∈I, cost p)*(∏ p∈Q, β p)) := by
+          rw [←mul_assoc,Finset.prod_sdiff hIP]
+    _ ≤ (∏ p∈P\I, β p)*(∏ p∈I, β p) := by
+      apply mul_le_mul hrest hf
+      · exact mul_nonneg (Finset.prod_nonneg fun p hp => (hc p (hIP hp)).le) hQpos.le
+      · exact Finset.prod_nonneg fun p hp => (hβp p (Finset.mem_sdiff.mp hp).1).le
+    _ = ∏ p∈P, β p := Finset.prod_sdiff hIP
+    _ = _ := (Finset.prod_sdiff hQP).symm
 
-  let six : Bool := decide (n.factorization 3 = 6)
-  have info (p : ℕ) (hp : p ∈ P) : p.Prime ∧ 5 ≤ p :=
-    ⟨(htp p (mem_filter.mp hp).1).1,hPmin p hp⟩
-  have five : six=true → 5 ∈ P → ∀ p ∈ P, ¬5 ∣ p+1 := by
-    intro eq h5
-    have e : n.factorization 3=6 := of_decide_eq_true eq
-    have mem : 5 ∈ (insert 2 S).biUnion (fun r => (r^n.factorization r+1).primeFactors.erase 2) :=
-      mem_biUnion.mpr ⟨3,mem_insert_of_mem h3,mem_erase.mpr ⟨by decide,by rw [e]; decide +kernel⟩⟩
-    rcases mem_union.mp (CoreBoundary.shift_support hn S hS mem) with h | h
-    · exact False.elim ((mem_filter.mp h5).2 h)
-    · exact (mem_filter.mp h).2
-  have hchain := forest six info
-    (OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1_H3_R1_H1_R1_H1_R3.simple_unique hn hS) five
-  have hterm := ranked_near six Wmax info hw hnear
-  let A := firstRank six*secondRank*thirdRank*fourthRank*(10000/9999)
-  have leaves : P.prod cost ≤ A := hchain.trans hterm
-  have hPW : P.prod W ≤ P.prod sqCost * A := by
-    have hle : P.prod W ≤ ∏ p ∈ P, sqCost p * cost p := by
-      apply prod_le_prod (f:=W) (fun p _ => by dsimp [W]; positivity)
-      intro p hp
-      have pr := (info p hp).1
-      have pos : 0 < (p:ℚ) := by exact_mod_cast pr.pos
-      have eq : sqCost p * cost p = 1+1/(p:ℚ) := by
-        unfold sqCost cost
-        field_simp
-      rw [eq]
-      exact factor_le_one pr.one_lt.le
-        (OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1_H3_R1.fact_pos (htp p (mem_filter.mp hp).1).2.2)
-    rw [prod_mul_distrib] at hle
-    exact hle.trans (mul_le_mul_of_nonneg_left leaves (prod_nonneg fun p _ => by unfold sqCost; positivity))
-  have h3pf := (hS 3).mp h3
-  have h3R : 3 ∈ R := Finset.mem_filter.mpr ⟨Finset.mem_erase.mpr ⟨by decide,
-    Nat.mem_primeFactors.mpr ⟨Nat.prime_three, (dvd_pow_self 3 (by decide : 2 ≠ 0)).trans h3pf.2.2, hn.2.ne'⟩⟩, h3⟩
-  let Q := R.erase 3
-  have dis : Disjoint Q P := by
-    apply Finset.disjoint_left.mpr
-    intro p hq hl
-    exact (Finset.mem_filter.mp hl).2
-      (Finset.mem_filter.mp (Finset.mem_of_mem_erase hq)).2
-  have qinfo (p : ℕ) (hp : p ∈ Q) : p.Prime ∧ 5 ≤ p := by
-    have h := (Finset.mem_filter.mp (Finset.mem_of_mem_erase hp)).1
-    exact ⟨(htp p h).1,hmin p h (Finset.ne_of_mem_erase hp)⟩
-  have uinfo (p : ℕ) (hp : p ∈ Q ∪ P) : p.Prime ∧ 5 ≤ p := by
-    rcases Finset.mem_union.mp hp with h | h
-    · exact qinfo p h
-    · exact info p h
-  have tail := square_envelope uinfo
-  change (Q ∪ P).prod sqCost ≤ _ at tail
-  rw [Finset.prod_union dis] at tail
-  have hrest : Q.prod W ≤ Q.prod sqCost := by
-    apply Finset.prod_le_prod (f:=W) (g:=sqCost) (fun p _ => by dsimp [W]; positivity)
+/-- The arithmetic transfer requires the comparison on a child only when it
+is the smallest odd factor of its parent's shift outside N. -/
+theorem terminal_product {a K K' : ℕ} {N P : Finset ℕ}
+    (hP : ∀ p ∈ P, p.Prime ∧ p≠2) (hK : ∀ c : ℕ, c.Prime → c ∣ K → c ∈ N)
+    (E : (2^a+1)*K'*(∏ p∈P, (p+1)) = 2^(a+1)*K*(∏ p∈P, p))
+    (cost β : ℕ → ℚ) (hc : ∀ p∈P, 0<cost p) (hb : ∀ p∈P, cost p≤β p)
+    (hstep : ∀ p∈P, ∀ c∈P, c∣p+1 →
+      (∀ r : ℕ, r.Prime → r≠2 → r∉N → r∣p+1 → c≤r) → cost c*β p ≤ β c) :
+    ∃ L : Finset ℕ, L ⊆ P ∧
+      (∀ p∈L, ∀ r : ℕ, r.Prime → r≠2 → r∣p+1 → r∈N) ∧
+      ∏ p∈P, cost p ≤ ∏ p∈L, β p := by
+  obtain ⟨supplier,_,unique,_,_,_,_,_⟩ := facts hP hK E
+  obtain ⟨g,hg⟩ := exists_child N
+  have h1 {p : ℕ} (h : g p ∈ P) : g p ≠ 1 := by
+    intro he
+    exact Nat.not_prime_one (he ▸ (hP _ h).1)
+  have hgP {p : ℕ} (hp : p∈P) (hne : g p ≠ 1) : g p∈P := by
+    obtain ⟨hpr,h2,hN⟩ := (hg p).2.2.1 hne
+    exact supplier _ hpr h2 hN p hp (hg p).1
+  refine ⟨P.filter (fun q => g q ∉ P),Finset.filter_subset _ _,?_,?_⟩
+  · intro p hp
+    obtain ⟨hpm,hgnot⟩ := Finset.mem_filter.mp hp
+    have he : g p=1 := by by_contra H; exact hgnot (hgP hpm H)
+    exact (hg p).2.1 he
+  · apply path_product P g cost β hc hb
+    · intro p hp q hq hm he
+      obtain ⟨hpr,h2,hN⟩ := (hg p).2.2.1 (h1 hm)
+      exact unique _ hpr h2 hN p hp q hq (hg p).1 (he ▸ (hg q).1)
+    · intro p hp hm
+      exact hstep p hp (g p) hm (hg p).1 (hg p).2.2.2
+
+end UnitaryWeightedTransfer
+
+namespace UnitaryTerminalMass
+open Finset OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1
+open UnitaryFactorWeights (weight_eq factor_le_two)
+
+def cost (p : ℕ) : ℚ := (p:ℚ)*(p+1)/(p^2+1)
+private def unitFactor (p : ℕ) : ℚ := 1+1/(p:ℚ)^2
+
+theorem net_terminal_bound {n : ℕ} (hn : Erdos1052.IsUnitaryPerfect n)
+    (h6 : 6≤n.factorization 3) (h15 : 15≤n.factorization 2)
+    (gross : ∀ U : Finset ℕ, (∀ p∈U, p.Prime ∧ 5≤p) →
+      (∏ p∈U, (1+1/(p:ℚ)^2)) ≤ 10944/10000)
+    (β : ℕ → ℚ) (bad : ℕ)
+    (base : ∀ p : ℕ, p.Prime → 5≤p → cost p ≤ β p)
+    (step : ∀ c p : ℕ, c.Prime → p.Prime → 5≤c → 5≤p → p≠bad → c∣p+1 → cost c*β p≤β c) :
+    let P := n.primeFactors.filter (fun p => p≠2 ∧ n.factorization p=1)
+    bad∉P → ∃ L : Finset ℕ, L ⊆ P.filter (fun p => ∀ c∈P, ¬c∣p+1) ∧
+      (2:ℚ) ≤ (32769/32768)*(1+1/(3:ℚ)^n.factorization 3)*(10944/10000)*(∏ p∈L, β p) := by
+  classical
+  intro P hbad
+  let O := n.primeFactors.erase 2
+  let T := O.erase 3
+  let N := O.filter fun p => n.factorization p ≠ 1
+  let w := fun p : ℕ => 1+1/(p:ℚ)^n.factorization p
+  have h3d : 3∣n := by simpa using (Nat.prime_three.pow_dvd_iff_le_factorization (k:=1) hn.2.ne').mpr (by omega)
+  have h3O : 3∈O := Finset.mem_erase.mpr ⟨by decide,Nat.mem_primeFactors.mpr ⟨Nat.prime_three,h3d,hn.2.ne'⟩⟩
+  have hPT : P ⊆ T := by
     intro p hp
-    have hh := (hS p).mp (Finset.mem_filter.mp (Finset.mem_of_mem_erase hp)).2
-    exact factor_le_two hh.1.one_lt.le ((hh.1.pow_dvd_iff_le_factorization hn.2.ne').mp hh.2.2)
+    obtain ⟨hm,h2,he⟩ := Finset.mem_filter.mp hp
+    exact Finset.mem_erase.mpr ⟨by rintro rfl; omega,Finset.mem_erase.mpr ⟨h2,hm⟩⟩
+  have hpr (p : ℕ) (hp : p∈T) : p.Prime ∧ 5≤p := by
+    obtain ⟨hne3,ho⟩ := Finset.mem_erase.mp hp
+    obtain ⟨hne2,hm⟩ := Finset.mem_erase.mp ho
+    have pr := Nat.prime_of_mem_primeFactors hm
+    have h3' : p≠3 := hne3
+    obtain ⟨j,hj⟩ := pr.odd_of_ne_two hne2
+    have := pr.two_le
+    exact ⟨pr,by omega⟩
+  have hn' : O.filter (fun p => p∈N) = N := by ext p; simp [N]
+  have hs' : O.filter (fun p => p∉N) = P := by
+    ext p
+    simp only [O,N,P,Finset.mem_filter,Finset.mem_erase]
+    tauto
+  have hsource := kernel_balance (N:=N) hn (two_dvd_of_isUnitaryPerfect hn) (by
+    intro r hr h2 hnot
+    by_contra hh
+    exact hnot (Finset.mem_filter.mpr ⟨Finset.mem_erase.mpr ⟨h2,hr⟩,hh⟩))
+  dsimp only [O] at hn' hs'
+  rw [hn',hs'] at hsource
+  have hK {c : ℕ} (hc : c.Prime) (hd : c∣∏ z∈N, z^n.factorization z) : c∈N := by
+    obtain ⟨z,hz,hdz⟩ := (Prime.dvd_finsetProd_iff hc.prime _).mp hd
+    have hzprime := Nat.prime_of_mem_primeFactors (Finset.mem_of_mem_erase (Finset.mem_filter.mp hz).1)
+    rwa [(Nat.prime_dvd_prime_iff_eq hc hzprime).mp (hc.dvd_of_dvd_pow hdz)]
+  obtain ⟨L,hLP,hleaf,htransfer⟩ := UnitaryWeightedTransfer.terminal_product (N:=N)
+    (fun p hp => ⟨(hpr p (hPT hp)).1,(Finset.mem_filter.mp hp).2.1⟩)
+    (fun _ h hd => hK h hd) hsource cost β
+    (fun p hp => by
+      have h : (0:ℚ)<p := by exact_mod_cast (hpr p (hPT hp)).1.pos
+      unfold cost
+      positivity)
+    (fun p hp => base p (hpr p (hPT hp)).1 (hpr p (hPT hp)).2)
+    (fun p hp c hc hd _ => step c p (hpr c (hPT hc)).1 (hpr p (hPT hp)).1
+      (hpr c (hPT hc)).2 (hpr p (hPT hp)).2 (fun he => hbad (he ▸ hp)) hd)
+  refine ⟨L,?_,?_⟩
+  · intro p hp
+    refine Finset.mem_filter.mpr ⟨hLP hp,?_⟩
+    intro c hc hd
+    have hm := hleaf p hp c (hpr c (hPT hc)).1 (Finset.mem_filter.mp hc).2.1 hd
+    exact (Finset.mem_filter.mp hm).2 (Finset.mem_filter.mp hc).2.2
+  have tail : ∏ p∈T, w p ≤ (∏ p∈T, unitFactor p)*(∏ p∈P, cost p) := by
+    have haux : ∏ p∈P, cost p = ∏ p∈T, (if p∈P then cost p else 1) := by
+      rw [← Finset.prod_filter]
+      have he : T.filter (fun p => p∈P) = P := by
+        ext p
+        exact ⟨fun hm => (Finset.mem_filter.mp hm).2, fun hm => Finset.mem_filter.mpr ⟨hPT hm,hm⟩⟩
+      rw [he]
+    rw [haux,←Finset.prod_mul_distrib]
+    apply Finset.prod_le_prod (fun p _ => by dsimp [w]; positivity)
+    intro p hp
+    have hm : p∈n.primeFactors := Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hp)
+    have h2 : p≠2 := Finset.ne_of_mem_erase (Finset.mem_of_mem_erase hp)
+    have pp := (hpr p hp).1
+    have hp0 : (0:ℚ)<p := by exact_mod_cast pp.pos
+    by_cases h : p∈P
+    · rw [if_pos h]
+      have he := (Finset.mem_filter.mp h).2.2
+      dsimp only [w,unitFactor,cost]
+      rw [he,pow_one]
+      apply le_of_eq
+      field_simp
+    · rw [if_neg h,mul_one]
+      have hne : n.factorization p ≠ 1 := fun e => h (Finset.mem_filter.mpr ⟨hm,h2,e⟩)
+      have hpos := pp.factorization_pos_of_dvd hn.2.ne' (Nat.dvd_of_mem_primeFactors hm)
+      exact factor_le_two pp.pos (by omega)
+  have hposC (p : ℕ) (hp : p∈P) : 0≤cost p := by dsimp [cost]; positivity
+  have hmass := tail.trans (mul_le_mul (gross T hpr) htransfer (Finset.prod_nonneg hposC) (by norm_num))
+  have h2w : 1+1/(2:ℚ)^n.factorization 2 ≤ 32769/32768 := by
+    calc
+      _ ≤ 1+1/(2:ℚ)^15 := by gcongr; norm_num
+      _ = _ := by norm_num
+  have heq := weight_eq hn
+  change (1+1/(2:ℚ)^n.factorization 2)*(∏ p∈O,w p) = 2 at heq
+  rw [←Finset.mul_prod_erase _ _ h3O] at heq
+  have hnon : 0≤∏ p∈T, w p := Finset.prod_nonneg (fun p _ => by dsimp [w]; positivity)
+  have H := mul_le_mul h2w (mul_le_mul_of_nonneg_left hmass (show 0≤w 3 by dsimp [w]; positivity))
+    (mul_nonneg (by dsimp [w]; positivity) hnon) (by norm_num)
+  simpa only [w,Nat.cast_ofNat, mul_assoc] using heq.symm.trans_le H
 
-  have wt (p b : ℕ) (hp : 1 ≤ (p:ℚ)) (hb : b ≤ n.factorization p) :
-      W p ≤ 1+1/(p:ℚ)^b := by
-    dsimp only [W]
-    apply add_le_add_right
-    exact one_div_le_one_div_of_le (pow_pos (lt_of_lt_of_le zero_lt_one hp) _) (pow_le_pow_right₀ hp hb)
-  let seven : Bool := decide (n.factorization 3 = 7)
-  let e3 : ℕ := if six then 6 else if seven then 7 else 8
-  let a2 : ℕ := if six then 4 else if seven then 13 else 11
-  have hthree : W 3 ≤ 1+1/(3:ℚ)^e3 := by
-    apply wt _ _ (by norm_num)
-    by_cases h6 : n.factorization 3=6 <;> by_cases h7 : n.factorization 3=7 <;> simp [e3,six,seven,h6,h7] <;> omega
-  have htwo : W 2 ≤ 1+1/(2:ℚ)^a2 := by
-    apply wt _ _ (by norm_num)
-    rw [OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1_H3_R1.fact2_eq]
-    by_cases h6 : n.factorization 3=6 <;> by_cases h7 : n.factorization 3=7 <;> simp [a2,six,seven,h6,h7,cutoff] at hbig ⊢ <;> omega
-  have pos (s : Finset ℕ) : 0 ≤ s.prod sqCost := prod_nonneg fun p _ => by unfold sqCost; positivity
-  have hRW : R.prod W ≤ (1+1/(3:ℚ)^e3)*Q.prod sqCost := by
-    rw [← mul_prod_erase R W h3R]
-    exact mul_le_mul hthree hrest (prod_nonneg (fun p _ => by dsimp [W]; positivity)) (by positivity)
-  have bal := weight_eq hn
-  change W 2 * ∏ q ∈ T, W q = 2 at bal
-  rw [← Finset.prod_filter_mul_prod_filter_not T (fun p => p ∈ S) W] at bal
-  change W 2 * ((∏ p ∈ R, W p) * ∏ p ∈ P, W p) = 2 at bal
-  have eachw (p : ℕ) : 0 ≤ W p := by dsimp [W]; positivity
-  have wp (s : Finset ℕ) : 0 ≤ s.prod W := Finset.prod_nonneg (f:=W) (s:=s) (fun p _ => eachw p)
+theorem seven_ternary_contributions {n : ℕ} (hn : Erdos1052.IsUnitaryPerfect n)
+    (h : ∀ p ∈ ({5,11,17,257,401,617}:Finset ℕ), p∈n.primeFactors ∧ n.factorization p=1) :
+    7≤n.factorization 3 := by
+  let A : Finset ℕ := {5,11,17,257,401,617}
+  have hprod := Finset.prod_dvd_prod_of_subset A n.primeFactors (fun p => 1+p^n.factorization p)
+    (fun p hp => (h p hp).1)
+  rw [OMA.R_Erdos1052_erdos_1052_R1.prod_eq_two_mul hn] at hprod
+  have he : (∏ p∈A, (1+p^n.factorization p)) = ∏ p∈A,(1+p) := by
+    apply Finset.prod_congr rfl
+    intro p hp
+    rw [(h p hp).2,pow_one]
+  rw [he] at hprod
+  have hdiv : 3^7 ∣ (∏ p∈A, (1+p)) := by decide +kernel
+  exact (Nat.prime_three.pow_dvd_iff_le_factorization hn.2.ne').mp
+    ((by decide : Nat.Coprime (3^7) 2).dvd_of_dvd_mul_left (hdiv.trans hprod))
 
-  have bound := mul_le_mul htwo (mul_le_mul hRW hPW (wp P) (mul_nonneg (by positivity) (pos Q)))
-    (mul_nonneg (wp R) (wp P)) (by positivity)
-  rw [bal] at bound
-  have Apos : 0 ≤ A := by dsimp [A]; cases six <;> decide +kernel
-  have final : (2:ℚ) ≤ (1+1/(2:ℚ)^a2)*(1+1/(3:ℚ)^e3)*((1996/1995)*squareUpper)*A := by
-    refine bound.trans ?_
-    calc _ = (1+1/(2:ℚ)^a2)*(1+1/(3:ℚ)^e3)*(Q.prod sqCost*P.prod sqCost)*A := by ring
-         _ ≤ _ := mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left tail (by positivity)) Apos
-  have impossible : (1+1/(2:ℚ)^a2)*(1+1/(3:ℚ)^e3)*((1996/1995)*squareUpper)*A < 2 := by
-    dsimp only [A,e3,a2]
-    cases six <;> cases seven <;> decide +kernel
-  exact (not_lt_of_ge final) impossible
+end UnitaryTerminalMass
 
-theorem width_four {n : ℕ} {S : Finset ℕ} (hn : Erdos1052.IsUnitaryPerfect n)
-    (hS : ∀ p, p ∈ S ↔ p.Prime ∧ p ≠ 2 ∧ p^2 ∣ n) (h3 : 3 ∈ S)
-    (he3 : 6 ≤ n.factorization 3) :
-    let P := (n.primeFactors.erase 2).filter (fun p => p ∉ S)
-    (P.filter (fun p => ∀ c ∈ P, ¬c ∣ p+1)).card ≤ 4 → padicValNat 2 n ≤ 13 := by
-  intro P h
-  exact (weighted_balance hn hS h3 he3 4 h ((card_filter_le ..).trans h)).trans (by unfold cutoff; split_ifs <;> decide)
+namespace UnitaryBinaryMinimum
+open Finset UnitaryFactorWeights
+open OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1 (two_dvd_of_isUnitaryPerfect)
+open OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1_H3_R1 (fact_pos)
 
-end FourLeaves
-
-
-/-! A lower bound for the binary exponent from the powers of two in component shifts. -/
-namespace FourBudget
-open Finset
-open OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1_H3_R1 (fact_pos fact2_eq)
-open PrimeChainWidth (weight_eq factor_le_two)
-
-def scale : ℚ := 26/25
-def exceptional : Finset ℕ := {5,7,11,13,17}
-def bonus (p : ℕ) : ℚ :=
-  if p=5 then 15/13 else if p=7 then 15625/15379 else if p=11 then 1875/1859
-  else if p=13 then 175/169 else if p=17 then 225/221 else 1
-
-def slots (p e : ℕ) : ℕ := if e=1 then
-    (if p=7 then 3 else if p=11 then 2 else if p=19 then 2 else if p=23 then 3 else 1)
+private def rate : ℚ := 55/54
+private def correction (p : ℕ) : ℚ :=
+  if p.Prime ∧ 5≤p ∧ p<55 then
+    max 1 (max ((1+1/(p:ℚ))/rate^((1+p).factorization 2)) ((1+1/(p:ℚ)^2)/rate))
   else 1
 
-theorem slots_pos (p e : ℕ) : 0 < slots p e := by unfold slots; split_ifs <;> decide
-theorem bonus_one (p : ℕ) : 1 ≤ bonus p := by unfold bonus; split_ifs <;> norm_num
+private theorem correction_ge (p : ℕ) : 1 ≤ correction p := by
+  unfold correction
+  split <;> simp
 
-theorem slots_divide {p e : ℕ} (odd : Odd p) : 2^slots p e ∣ 1+p^e := by
-  have base : 2 ∣ 1+p^e := by rw [add_comm,← even_iff_two_dvd]; exact odd.pow.add_one
-  unfold slots
-  split_ifs with a b c d f
-  all_goals first | subst p; subst e; decide | simpa using base
+private lemma cost_pos {p e : ℕ} (hp : Odd p) :
+    1 ≤ (1+p^e).factorization 2 := by
+  exact Nat.prime_two.factorization_pos_of_dvd (by positivity) (even_iff_two_dvd.mp (odd_one.add_odd hp.pow))
 
-theorem individual {p e : ℕ} (pr : p.Prime) (lo : 5 ≤ p) (ep : 0 < e) :
-    1+1/(p:ℚ)^e ≤ scale^(slots p e)*bonus p := by
-  have s1 : 1 ≤ scale := by norm_num [scale]
-  have tail : scale ≤ scale^(slots p e)*bonus p := by
-    have le := pow_le_pow_right₀ s1 (show 1 ≤ slots p e from slots_pos ..)
-    rw [pow_one] at le
-    exact le.trans (le_mul_of_one_le_right (pow_nonneg (zero_le_one.trans s1) _) (bonus_one p))
-  by_cases a : e=1
-  · subst e
-    by_cases large : 25 ≤ p
-    · refine le_trans ?_ tail
-      have pp : (25:ℚ) ≤ p := by exact_mod_cast large
-      have h := one_div_le_one_div_of_le (by norm_num : (0:ℚ)<25) pp
-      norm_num [scale] at h ⊢
-      linarith
-    · have h : p=5 ∨ p=7 ∨ p=11 ∨ p=13 ∨ p=17 ∨ p=19 ∨ p=23 := by
-        have high : p ≤ 24 := by omega
-        interval_cases p <;> norm_num at *
-      rcases h with rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> decide +kernel
-  · refine (factor_le_two (by omega : 1 ≤ p) (by omega : 2 ≤ e)).trans (le_trans ?_ tail)
-    have low : (5:ℚ) ≤ p := by exact_mod_cast lo
-    have d := one_div_le_one_div_of_le (by norm_num : (0:ℚ)<25) (show (25:ℚ) ≤ (p:ℚ)^2 by nlinarith)
-    unfold scale
-    linarith
+private lemma weight_by_cost {p e : ℕ} (hp : p.Prime) (hp5 : 5≤p) (he : 1≤e) :
+    1+1/(p:ℚ)^e ≤ rate^((1+p^e).factorization 2)*correction p := by
+  have hρ : 1 ≤ rate := by norm_num [rate]
+  have hρp : 0 < rate := by norm_num [rate]
+  have hcost := cost_pos (e:=e) (hp.odd_of_ne_two (by omega))
+  have hge : rate ≤ rate^((1+p^e).factorization 2) := by
+    simpa only [pow_one] using pow_le_pow_right₀ hρ hcost
+  by_cases hsmall : p < 55
+  · rw [correction, if_pos ⟨hp,hp5,hsmall⟩]
+    by_cases h1 : e=1
+    · subst e
+      simp only [pow_one]
+      have hm := (le_max_left ((1+1/(p:ℚ))/rate^((1+p).factorization 2)) ((1+1/(p:ℚ)^2)/rate)).trans (le_max_right 1 _)
+      exact (div_le_iff₀' (pow_pos hρp _)).mp hm
+    · have hm := (le_max_right ((1+1/(p:ℚ))/rate^((1+p).factorization 2)) ((1+1/(p:ℚ)^2)/rate)).trans (le_max_right 1 _)
+      have hmul := (div_le_iff₀' hρp).mp hm
+      exact (UnitaryFactorWeights.factor_le_two hp.pos (by omega)).trans
+        (hmul.trans (mul_le_mul_of_nonneg_right hge (le_trans (by norm_num) (le_max_left 1 _))))
+  · rw [correction, if_neg (by aesop),mul_one]
+    have hl : (54:ℚ) ≤ p := by exact_mod_cast (show 54≤p by omega)
+    have ht := one_div_le_one_div_of_le (by norm_num : (0:ℚ)<54) hl
+    exact (factor_le_one hp.pos he).trans ((show 1+1/(p:ℚ) ≤ rate by unfold rate; linarith).trans hge)
 
-theorem bonuses (R : Finset ℕ) : R.prod bonus ≤ exceptional.prod bonus := by
-  have eq : (R∩exceptional).prod bonus=R.prod bonus := by
-    apply prod_subset inter_subset_left
-    intro p hp ho
-    have miss : p ∉ exceptional := fun h => ho (mem_inter.mpr ⟨hp,h⟩)
-    simp only [exceptional,mem_insert,mem_singleton,not_or] at miss
-    simp [bonus,miss.1,miss.2.1,miss.2.2.1,miss.2.2.2.1,miss.2.2.2.2]
-  rw [← eq]
-  exact prod_le_prod_of_subset_of_one_le (f:=bonus) inter_subset_right
-    (fun p _ => zero_le_one.trans (bonus_one p)) (fun p _ _ => bonus_one p)
-
-theorem small_endpoints {a : ℕ} (lo : 1 ≤ a) (hi : a ≤ 12) :
-    (1+1/(2:ℚ)^a)*(1+1/(3:ℚ)^6)*(scale^a*exceptional.prod bonus)<2 := by
-  interval_cases a <;> decide +kernel
-
-theorem binary_lower {n : ℕ} (up : Erdos1052.IsUnitaryPerfect n) (et : 6 ≤ n.factorization 3) :
-    13 ≤ padicValNat 2 n := by
+theorem fifteen_le_binary_exponent {n : ℕ} (hn : Erdos1052.IsUnitaryPerfect n)
+    (h3 : 6 ≤ n.factorization 3) : 15 ≤ n.factorization 2 := by
   classical
   let a := n.factorization 2
-  let T := n.primeFactors.erase 2
-  let Q := T.erase 3
-  let W (q : ℕ) := 1+1/(q:ℚ)^n.factorization q
-  let v (p : ℕ) := slots p (n.factorization p)
-  have pf3 : 3 ∈ n.primeFactors := Nat.mem_primeFactors.mpr ⟨Nat.prime_three,
-    Nat.dvd_of_factorization_pos (by omega),up.2.ne'⟩
-  have three : 3 ∈ T := mem_erase.mpr ⟨by decide,pf3⟩
-  have two := OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1.two_dvd_of_isUnitaryPerfect up
-  have ha : 1 ≤ a := Nat.prime_two.factorization_pos_of_dvd up.2.ne' two
-  have div : 2^(T.sum v) ∣ 2*n := by
-    rw [← OMA.R_Erdos1052_erdos_1052_R1.prod_eq_two_mul up,← Finset.prod_pow_eq_pow_sum]
-    have factors : ∀ p ∈ T, 2^v p ∣ 1+p^n.factorization p := fun p hp =>
-      slots_divide ((Nat.prime_of_mem_primeFactors (mem_of_mem_erase hp)).odd_of_ne_two (ne_of_mem_erase hp))
-    exact (prod_dvd_prod_of_dvd _ _ factors).trans (prod_dvd_prod_of_subset _ _ _ (erase_subset ..))
-  have b := (Nat.prime_two.pow_dvd_iff_le_factorization (Nat.mul_ne_zero (by decide) up.2.ne')).mp div
-  rw [Nat.factorization_mul (by decide) up.2.ne',Finsupp.add_apply] at b
-  have e2 : Nat.factorization 2 2=1 := by decide +kernel
-  rw [e2,← add_sum_erase T v three] at b
-  have vst := slots_pos 3 (n.factorization 3)
-  change v 3 + Q.sum v ≤ 1+a at b
-  change 0 < v 3 at vst
-  have budget : Q.sum v ≤ a := by omega
-  have each (p : ℕ) (hp : p ∈ Q) : W p ≤ scale^v p * bonus p := by
-    obtain ⟨h3,hT⟩ := mem_erase.mp hp
-    obtain ⟨h2,hpf⟩ := mem_erase.mp hT
-    have pr := Nat.prime_of_mem_primeFactors hpf
-    have := pr.eq_two_or_odd
-    have := pr.two_le
-    exact individual pr (by omega) (fact_pos hpf)
-  have rp := prod_le_prod (fun p (_ : p ∈ Q) => show 0 ≤ W p by unfold W; positivity) each
-  rw [prod_mul_distrib,prod_pow_eq_pow_sum] at rp
-  have limit := rp.trans (mul_le_mul (pow_le_pow_right₀ (by norm_num [scale] : 1 ≤ scale) budget)
-    (bonuses Q) (prod_nonneg fun p _ => zero_le_one.trans (bonus_one p)) (by unfold scale; positivity))
-  have bal := weight_eq up
-  change W 2*T.prod W = 2 at bal
-  rw [← mul_prod_erase T W three] at bal
-  have tern : W 3 ≤ 1+1/(3:ℚ)^6 := by
-    dsimp [W]
-    exact add_le_add_right (one_div_le_one_div_of_le (by norm_num : (0:ℚ)<3^6) (pow_le_pow_right₀ (by norm_num) et)) 1
-  have z (p : ℕ) : 0 ≤ W p := by unfold W; positivity
-  have cmp := mul_le_mul_of_nonneg_left
-    (mul_le_mul tern limit (prod_nonneg fun p _ => z p) (by positivity)) (z 2)
-  change W 2 * (W 3 * Q.prod W) ≤ _ at cmp
-  rw [bal] at cmp
-  rw [← fact2_eq n]
-  by_contra! bad
-  have top := small_endpoints ha (show a ≤ 12 by omega)
-  change (1+1/(2:ℚ)^a)*(_*_ ) ≥ 2 at cmp
-  rw [← mul_assoc] at cmp
+  let O := n.primeFactors.erase 2
+  let T := O.erase 3
+  let cost := fun p : ℕ => (1+p^n.factorization p).factorization 2
+  let w := fun p : ℕ => 1+1/(p:ℚ)^n.factorization p
+  have h3n : 3∣n := by simpa using (Nat.prime_three.pow_dvd_iff_le_factorization (k:=1) hn.2.ne').mpr (by omega)
+  have hmem3 : 3 ∈ O := Finset.mem_erase.mpr ⟨by decide,Nat.mem_primeFactors.mpr ⟨Nat.prime_three,h3n,hn.2.ne'⟩⟩
+  have htotal : ∑ p ∈ n.primeFactors, cost p = a+1 := by
+    have HH := congrArg (fun x : ℕ => x.factorization 2) (OMA.R_Erdos1052_erdos_1052_R1.prod_eq_two_mul hn)
+    rw [Nat.factorization_prod_apply (by intros; positivity),Nat.factorization_mul (by decide) hn.2.ne',
+      Finsupp.add_apply,Nat.Prime.factorization_self Nat.prime_two] at HH
+    simpa only [a,cost,add_comm 1] using HH
+  have hsum : ∑ p ∈ T, cost p ≤ a := by
+    have hi : ∑ p ∈ O, cost p ≤ ∑ p ∈ n.primeFactors, cost p :=
+      Finset.sum_le_sum_of_subset (Finset.erase_subset ..)
+    rw [htotal,←Finset.add_sum_erase _ _ hmem3] at hi
+    have hpos : 1≤cost 3 := cost_pos (by decide)
+    dsimp only [T]
+    omega
+  have hbound : ∏ p ∈ T, w p ≤ rate^(∑ p ∈ T, cost p)*∏ p ∈ T, correction p := by
+    rw [←Finset.prod_pow_eq_pow_sum,←Finset.prod_mul_distrib]
+    apply Finset.prod_le_prod (fun _ _ => by dsimp [w]; positivity)
+    intro p hp
+    obtain ⟨hne3,hO⟩ := Finset.mem_erase.mp hp
+    obtain ⟨hne2,hm⟩ := Finset.mem_erase.mp hO
+    have hprime := Nat.prime_of_mem_primeFactors hm
+    have hp3 : p ≠ 3 := hne3
+    obtain ⟨j,hj⟩ := hprime.odd_of_ne_two hne2
+    have := hprime.two_le
+    exact weight_by_cost hprime (by omega) (fact_pos hm)
+  have hcorr : ∏ p ∈ T, correction p ≤ ∏ p ∈ Finset.range 55, correction p := by
+    calc
+      _ = ∏ p ∈ T.filter (fun p => p<55), correction p := by
+        symm
+        apply Finset.prod_subset (Finset.filter_subset _ _)
+        intro p hp hnot
+        have h55 : ¬p<55 := fun h => hnot (Finset.mem_filter.mpr ⟨hp,h⟩)
+        simp [correction,h55]
+      _ ≤ _ := Finset.prod_le_prod_of_subset_of_one_le
+        (fun p hp => Finset.mem_range.mpr (Finset.mem_filter.mp hp).2)
+        (fun p _ => (by norm_num : (0:ℚ)≤1).trans (correction_ge p)) (fun p _ _ => correction_ge p)
+  have h3w : w 3 ≤ 1+1/(3:ℚ)^6 := by dsimp [w]; gcongr; norm_num
+  have heq := weight_eq hn
+  change (1+1/(2:ℚ)^a)*(∏ p∈O,w p) = 2 at heq
+  rw [←Finset.mul_prod_erase _ _ hmem3] at heq
+  have hnon : 0 ≤ ∏ p∈T, w p := Finset.prod_nonneg (fun _ _ => by dsimp [w]; positivity)
+  have hab : 2≤a := by
+    have ha := Nat.prime_two.factorization_pos_of_dvd hn.2.ne' (two_dvd_of_isUnitaryPerfect hn)
+    by_contra! low
+    have ha1 : a=1 := by change 0<a at ha; omega
+    have hc : T.card≤1 := by
+      have h := OMA.R_Erdos1052_erdos_1052_R1.card_odd_primeFactors_le hn
+      rw [Finset.filter_ne',←Nat.factorization_def n Nat.prime_two] at h
+      change O.card≤a+1 at h
+      dsimp only [T]
+      rw [Finset.card_erase_of_mem hmem3]
+      omega
+    have hb : ∏ p∈T, w p ≤ ∏ _p∈T, (6/5:ℚ) := by
+      apply Finset.prod_le_prod (fun _ _ => by dsimp [w]; positivity)
+      intro p hp
+      obtain ⟨h3',ho⟩ := Finset.mem_erase.mp hp
+      obtain ⟨h2',hm⟩ := Finset.mem_erase.mp ho
+      have pp := Nat.prime_of_mem_primeFactors hm
+      obtain ⟨j,hj⟩ := pp.odd_of_ne_two h2'
+      have hne : p≠3 := h3'
+      have := pp.two_le
+      have hp5 : (5:ℚ)≤p := by exact_mod_cast (show 5≤p by omega)
+      have hh := one_div_le_one_div_of_le (by norm_num : (0:ℚ)<5) hp5
+      exact (factor_le_one pp.pos (fact_pos hm)).trans (by linarith)
+    rw [Finset.prod_const] at hb
+    have htail := hb.trans (pow_le_pow_right₀ (by norm_num : (1:ℚ) ≤ 6/5) hc)
+    have H := mul_le_mul_of_nonneg_left (mul_le_mul h3w htail hnon (by positivity))
+      (by positivity : 0≤1+1/(2:ℚ)^a)
+    have H' := heq.symm.trans_le H
+    rw [ha1] at H'
+    norm_num at H'
+  by_contra! hl
+  have h14 : a ≤ 14 := by omega
+  have hfixed : (∏ p ∈ Finset.range 55, correction p) ≤ 77009/50000 := by decide +kernel
+  have htail := hbound.trans (mul_le_mul (pow_le_pow_right₀ (by norm_num [rate] : 1≤rate) hsum)
+    (hcorr.trans hfixed) (Finset.prod_nonneg (fun p _ => (by norm_num : (0:ℚ)≤1).trans (correction_ge p)))
+    (pow_nonneg (by norm_num [rate]) _))
+  have hupper := mul_le_mul_of_nonneg_left (mul_le_mul h3w htail hnon (by positivity))
+    (by positivity : 0≤1+1/(2:ℚ)^a)
+  have hnum : ∀ i∈Finset.Icc 2 14, (1+1/(2:ℚ)^i)*((1+1/(3:ℚ)^6)*(rate^i*(77009/50000))) < 2 := by
+    intro i hi
+    obtain ⟨h1,h2⟩ := Finset.mem_Icc.mp hi
+    interval_cases i <;> norm_num [rate]
+  exact (hnum a (Finset.mem_Icc.mpr ⟨hab,h14⟩)).not_ge (heq.symm.trans_le hupper)
+
+end UnitaryBinaryMinimum
+
+/- Each finite prime product is bounded by the quotient of the Euler products
+for zeta at 2 and 4. Removing 2 and 3 gives an upper bound of 54/(5π²). -/
+
+open Finset Filter Nat
+namespace PrimeSquareZeta
+
+private lemma full (P : Finset Nat.Primes) :
+    (∏ p ∈ P, (1+1/(p:ℝ)^2)) ≤ 15/Real.pi^2 := by
+  have h2 := riemannZeta_eulerProduct_hasProd (s:=(2:ℂ)) (by norm_num)
+  have h4 := riemannZeta_eulerProduct_hasProd (s:=(4:ℂ)) (by norm_num)
+  rw [riemannZeta_two] at h2
+  rw [riemannZeta_four] at h4
+  have pi0 : (Real.pi:ℂ) ≠ 0 := by exact_mod_cast Real.pi_ne_zero
+  have ht := h2.div₀ h4 (div_ne_zero (pow_ne_zero 4 pi0) (by norm_num))
+  have funEq : (fun x : Nat.Primes => (1-(x:ℂ)^(-(2:ℂ)))⁻¹ / (1-(x:ℂ)^(-(4:ℂ)))⁻¹) =
+      (fun x : Nat.Primes => ((1+1/(x:ℝ)^2 : ℝ):ℂ)) := by
+    funext p
+    have hp0 : (p:ℂ) ≠ 0 := by exact_mod_cast p.prop.ne_zero
+    have hp2 : (p:ℂ)^2 ≠ 1 := by exact_mod_cast (ne_of_gt (one_lt_pow₀ p.prop.one_lt (by decide : 2 ≠ 0)))
+    have hsub : (p:ℂ)^2 - 1 ≠ 0 := sub_ne_zero.mpr hp2
+    push_cast
+    rw [Complex.cpow_neg, Complex.cpow_neg]
+    norm_num
+    field_simp
+    ring
+  have valEq : ((Real.pi:ℂ)^2/6)/((Real.pi:ℂ)^4/90) = ((15/Real.pi^2:ℝ):ℂ) := by
+    push_cast
+    field_simp
+    ring
+  rw [funEq,valEq] at ht
+  have hr : HasProd (fun p : Nat.Primes => (1+1/(p:ℝ)^2)) (15/Real.pi^2) := by
+    have nen (p : Nat.Primes) : 0 ≤ (1+1/(p:ℝ)^2) := by positivity
+    have f (p : Nat.Primes) : ‖((1+1/(p:ℝ)^2:ℝ):ℂ)‖ = 1+1/(p:ℝ)^2 := by
+      rw [Complex.norm_real,Real.norm_eq_abs,abs_of_nonneg (nen p)]
+    have val : ‖((15/Real.pi^2:ℝ):ℂ)‖ = 15/Real.pi^2 := by
+      rw [Complex.norm_real,Real.norm_eq_abs,abs_of_nonneg (by positivity)]
+    simpa only [f,val] using ht.norm
+  apply ge_of_tendsto hr
+  filter_upwards [eventually_ge_atTop P] with T hT
+  exact Finset.prod_le_prod_of_subset_of_one_le hT (fun _ _ => by positivity) (fun _ _ _ => le_add_of_nonneg_right (by positivity))
+
+theorem finite_prime_square_product (U : Finset ℕ) (hu : ∀ p ∈ U, Nat.Prime p ∧ 5 ≤ p) :
+    ∏ p ∈ U,(1+1/(p:ℚ)^2) ≤ 10944/10000 := by
+  classical
+  let T := insert 2 (insert 3 U)
+  have hall : ∀ p ∈ T, p.Prime := by
+    intro p hp
+    rcases Finset.mem_insert.mp hp with rfl|hp
+    · decide
+    rcases Finset.mem_insert.mp hp with rfl|hp
+    · decide
+    exact (hu _ hp).1
+  have hh : (∏ p ∈ T, (1+1/(p:ℝ)^2)) ≤ 15/Real.pi^2 := by
+    calc
+      _ = ∏ p ∈ T.subtype Nat.Prime, (1+1/((p.val:ℕ):ℝ)^2) :=
+        (Finset.prod_subtype_of_mem (fun p : ℕ => 1+1/(p:ℝ)^2) hall).symm
+      _ ≤ _ := full _
+  have n2 : 2 ∉ U := fun h => by have := (hu 2 h).2; omega
+  have n3 : 3 ∉ U := fun h => by have := (hu 3 h).2; omega
+  simp [T, Finset.prod_insert, n2, n3] at hh
+  have hpi := Real.pi_gt_d4
+  have pp : (3.1415:ℝ)^2 < Real.pi^2 := by nlinarith [sq_nonneg (Real.pi - 3.1415)]
+  have hz : 15/Real.pi^2 ≤ (10944/10000:ℝ)*(1+1/2^2)*(1+1/3^2) := by
+    apply (div_le_iff₀ (sq_pos_of_pos Real.pi_pos)).mpr
+    nlinarith
+  apply (Rat.cast_le (K:=ℝ)).mp
+  push_cast
+  norm_num at hh hz ⊢
   linarith
 
-end FourBudget
+end PrimeSquareZeta
 
-theorem OMA.solution : OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1_H3_R1_H1_R1_H1_R3_H3_R2_H2_R1.H1 := by
+/- Rational potentials for simple-prime successor paths. The finite data are upper certificates.
+Their base cases, local transitions, cutoff inequalities and every bounded terminal combination
+are checked by the kernel. -/
+namespace FiveTerminalCertificate
+
+private def modes : Finset ℕ := {0,257,401,617}
+def valid (b : ℕ) : Prop := b∈modes
+private def env (p : ℕ) : ℚ := ((p:ℚ)+1)/((p:ℚ)-1)
+def cost (p : ℕ) : ℚ := (p:ℚ)*((p:ℚ)+1)/((p:ℚ)^2+1)
+
+private def nodes : Finset ℕ := {5,7,11,13,17,19,23,29,31,37,43,61,67,73,101,103,137,173,257,401,487,547,601,617,691,823,853,937,1009,1021,1093,1201,1381,1459,1873,2017,2467,2917,3083,4111,4933,4937,5843,6823,8221,8821,9623,11047,14983}
+
+private def datum (b : ℕ) : ℕ → ℕ × ℕ
+  | 5 => (126138063,23)
+  | 7 => if b=617 then (121238254,26) else (121336411,25)
+  | 11 => if b=257 then (110944497,80) else (111129244,75)
+  | 13 => if b=617 then (108248441,181) else (108336081,169)
+  | 17 => if b=401 then (107253931,123) else (107352864,116)
+  | 19 => (109319654,50)
+  | 23 => (105202706,200)
+  | 29 => (104163533,248)
+  | 31 => (105022480,110)
+  | 37 => (104141354,137)
+  | 43 => if b=257 then (102539610,761) else (102710361,466)
+  | 61 => (101846396,869)
+  | 67 => if b=401 then (101645882,1155) else (101739642,754)
+  | 73 => (101474861,1636)
+  | 101 => (101146987,1212)
+  | 103 => if b=617 then (101111181,1349) else (101193042,873)
+  | 137 => (101009844,708)
+  | 173 => (100811143,852)
+  | 257 => if b=257 then (0,0) else (100430321,4700)
+  | 401 => if b=401 then (0,0) else (100265801,11762)
+  | 487 => (100230641,7792)
+  | 547 => (100283231,1990)
+  | 601 => if b=257 then (100263360,2062) else (0,0)
+  | 617 => if b=617 then (0,0) else (100229478,2962)
+  | 691 => (100235117,2212)
+  | 823 => (100148397,7407)
+  | 853 => (100139106,9099)
+  | 937 => if b=401 then (100173399,2999) else (0,0)
+  | 1009 => (100165168,3028)
+  | 1021 => (100122363,8167)
+  | 1093 => (100100566,21859)
+  | 1201 => if b=257 then (100097086,14411) else (0,0)
+  | 1381 => (100090478,11048)
+  | 1459 => (100111368,4669)
+  | 1873 => if b=401 then (100066718,14984) else (0,0)
+  | 2017 => (100066092,12101)
+  | 2467 => if b=617 then (0,0) else (100067557,7401)
+  | 2917 => (100042845,23333)
+  | 3083 => if b=257 then (0,0) else (100040538,24663)
+  | 4111 => if b=257 then (0,0) else (100042570,10963)
+  | 4933 => if b=617 then (0,0) else (100027027,29596)
+  | 4937 => (100027005,29620)
+  | 5843 => (100025672,23369)
+  | 6823 => (100021984,27291)
+  | 8221 => if b=257 then (0,0) else (100018246,32881)
+  | 8821 => if b=401 then (0,0) else (100017005,35281)
+  | 9623 => if b=401 then (0,0) else (100015588,38487)
+  | 11047 => (100018106,22092)
+  | 14983 => if b=401 then (100013349,29965) else (0,0)
+  | _ => (0,0)
+
+def weight (b p : ℕ) : ℚ := if p∈nodes ∧ (datum b p).1≠0 then ((datum b p).1:ℚ)/100000000 else env p
+
+set_option maxRecDepth 8000 in
+set_option maxHeartbeats 4000000 in
+private theorem table_base : ∀ b∈modes, ∀ c∈nodes,
+    cost c ≤ weight b c ∧ weight b c ≤ env c := by decide +kernel
+
+set_option maxRecDepth 8000 in
+set_option maxHeartbeats 4000000 in
+private theorem table_cut : ∀ b∈modes, ∀ c∈nodes, (datum b c).1≠0 →
+    2 ≤ (datum b c).2 ∧ cost c * env (datum b c).2 ≤ weight b c := by decide +kernel
+
+set_option maxRecDepth 10000 in
+set_option maxHeartbeats 6000000 in
+private theorem table_transition : ∀ b∈modes, ∀ c∈nodes, (datum b c).1≠0 →
+    ∀ j : Fin ((datum b c).2/(2*c)+2), let p := 2*c*j.val-1
+      p < (datum b c).2 → 5 ≤ p → p≠b →
+      cost c * weight b p ≤ weight b c ∨ ∃ d : Fin 200, 2≤d.val ∧ d.val<p ∧ d.val∣p := by decide +kernel
+
+lemma cost_nonneg (p : ℕ) : 0 ≤ cost p := by unfold cost; positivity
+lemma cost_pos {p : ℕ} (h : 0 < p) : 0 < cost p := by unfold cost; positivity
+
+private theorem cost_le_one_add {p : ℕ} (h : 5 ≤ p) : cost p ≤ 1+1/(p:ℚ) := by
+  have hq : (5:ℚ) ≤ p := by exact_mod_cast h
+  have hp : (0:ℚ)<p := by linarith
+  unfold cost
+  rw [div_le_iff₀ (by positivity)]
+  field_simp
+  nlinarith
+
+theorem base {bad p : ℕ} (hv : valid bad) (hp : p.Prime) (h5 : 5≤p) :
+    cost p ≤ weight bad p ∧ weight bad p ≤ ((p:ℚ)+1)/((p:ℚ)-1) := by
+  by_cases h : p∈nodes
+  · exact table_base bad hv p h
+  · rw [weight,if_neg (fun hh => h hh.1)]
+    exact ⟨(cost_le_one_add h5).trans (OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1.one_add_le_B hp.two_le),le_rfl⟩
+
+theorem step {bad c p : ℕ} (hv : valid bad) (hc : c.Prime) (hp : p.Prime) (hc5 : 5≤c) (hp5 : 5≤p)
+    (hpbad : p≠bad) (hd : c∣p+1) : cost c * weight bad p ≤ weight bad c := by
+  have hwb := (base hv hp hp5).2
+  change weight bad p ≤ env p at hwb
+  by_cases hh : c∈nodes ∧ (datum bad c).1≠0
+  · let cut := (datum bad c).2
+    have cutSpec := table_cut bad hv c hh.1 hh.2
+    by_cases h : cut≤p
+    · have he : env p ≤ env cut := OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1.B_anti cutSpec.1 h
+      exact (mul_le_mul_of_nonneg_left (hwb.trans he) (cost_nonneg c)).trans cutSpec.2
+    · have hc2 : c≠2 := by omega
+      have hpc := (Nat.coprime_primes Nat.prime_two hc).mpr (Ne.symm hc2)
+      obtain ⟨j,he⟩ := hp.odd_of_ne_two (by omega)
+      have h2 : 2∣p+1 := by omega
+      obtain ⟨k,hk⟩ := hpc.mul_dvd_of_dvd_of_dvd h2 hd
+      have hkl : k ≤ cut/(2*c) := (Nat.le_div_iff_mul_le (by positivity)).mpr (by rw [mul_comm k,←hk]; omega)
+      have hkp : 2*c*k-1=p := by omega
+      have hs := table_transition bad hv c hh.1 hh.2 ⟨k,by change k < cut/(2*c)+2; omega⟩
+      change 2*c*k-1 < cut → _ at hs
+      rw [hkp] at hs
+      rcases hs (by omega) hp5 hpbad with hwin | ⟨d,d2,dp,hdiv⟩
+      · exact hwin
+      · rcases hp.eq_one_or_self_of_dvd d.val hdiv with h | h <;> omega
+  · rw [show weight bad c = env c by simp [weight,hh]]
+    have hwpos : 0≤weight bad p := (cost_nonneg p).trans (base hv hp hp5).1
+    exact (mul_le_mul (cost_le_one_add hc5) hwb hwpos (by positivity)).trans
+      (OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1.B_step hc.two_le
+        (OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1.two_mul_le hc (by omega) hp (by omega) hd))
+
+private def little : Finset ℕ := {5,7,11,13,17,19,23,29,31}
+private def quartet : Finset ℕ := {5,7,11,17}
+
+set_option maxRecDepth 10000 in
+set_option maxHeartbeats 10000000 in
+private theorem head_table : ∀ b∈modes, ∀ F∈little.powerset, F.card≤4 →
+    (∀ p∈F, ∀ q∈F, ¬p∣q+1) →
+    let v := (∏p∈F,weight b p)*(env 37)^(4-F.card)
+    v ≤ 913/500 ∧ ((b≠0 ∨ ¬quartet⊆F) → v ≤ 3649/2000) := by decide +kernel
+
+private theorem all_head {bad : ℕ} (hv : valid bad) (H : Finset ℕ) (hc : H.card ≤ 4)
+    (good : ∀ p∈H,p.Prime ∧ 5≤p) (terminal : ∀p∈H,∀q∈H,¬p∣q+1) :
+    (∏p∈H,weight bad p) ≤ 913/500 ∧
+    ((bad≠0 ∨ ¬quartet⊆H) → (∏p∈H,weight bad p) ≤ 3649/2000) := by
   classical
-  intro W n up et P L width
-  by_contra! few
-  have near : (L.filter (fun z => z ≤ 20000*(W+1)+1)).card ≤ 4 := by omega
-  let S := n.primeFactors.filter (fun z => z ≠ 2 ∧ n.factorization z ≠ 1)
-  have core (p : ℕ) : p ∈ S ↔ p.Prime ∧ p ≠ 2 ∧ p^2 ∣ n := by
-    constructor
-    · intro h
-      obtain ⟨pf,h2,he⟩ := Finset.mem_filter.mp h
-      have pr := Nat.prime_of_mem_primeFactors pf
-      have pos := pr.factorization_pos_of_dvd up.2.ne' (Nat.dvd_of_mem_primeFactors pf)
-      exact ⟨pr,h2,(pr.pow_dvd_iff_le_factorization up.2.ne').mpr (by omega)⟩
-    · rintro ⟨pr,h2,hd⟩
-      have d := (pr.pow_dvd_iff_le_factorization up.2.ne').mp hd
-      exact Finset.mem_filter.mpr ⟨Nat.mem_primeFactors.mpr ⟨pr,Nat.dvd_of_factorization_pos (by omega),up.2.ne'⟩,h2,by omega⟩
-  have eqP : (n.primeFactors.erase 2).filter (fun z => z∉S) = P := by
-    ext z
-    simp only [P,S,Finset.mem_filter,Finset.mem_erase]
-    tauto
-  have h3 : 3 ∈ S := (core 3).mpr ⟨Nat.prime_three,by decide,
-    (Nat.prime_three.pow_dvd_iff_le_factorization up.2.ne').mpr (by omega)⟩
-  have h := FourLeaves.weighted_balance up core h3 et W
-  dsimp only at h
-  rw [eqP] at h
-  have cap := h width near
-  have lower := FourBudget.binary_lower up et
-  unfold FourLeaves.cutoff at cap
-  split_ifs at cap <;> omega
+  let F := H.filter (·∈little)
+  let T := H.filter (·∉little)
+  have hF : F⊆H := Finset.filter_subset _ _
+  have hT : T⊆H := Finset.filter_subset _ _
+  have hFc := (Finset.card_le_card hF).trans hc
+  have hcT := Finset.card_filter_add_card_filter_not (s:=H) (·∈little)
+  change F.card+T.card=H.card at hcT
+  have fh : F⊆little := fun p hp => (Finset.mem_filter.mp hp).2
+  have htable := head_table bad hv F (Finset.mem_powerset.mpr fh) hFc (fun p hp q hq => terminal p (hF hp) q (hF hq))
+  have tbound : ∏p∈T,weight bad p ≤ (env 37)^(4-F.card) := by
+    calc
+      _ ≤ ∏_p∈T,env 37 := by
+        apply Finset.prod_le_prod (fun p hp => (cost_nonneg p).trans (base hv (good p (hT hp)).1 (good p (hT hp)).2).1)
+        intro p hp
+        obtain ⟨pr,h5⟩ := good p (hT hp)
+        have hh : 37≤p := by
+          by_contra! lt
+          have cert : ∀ i : Fin 37, i.val.Prime → 5 ≤ i.val → i.val ∈ little := by decide +kernel
+          exact (Finset.mem_filter.mp hp).2 (cert ⟨p,lt⟩ pr h5)
+        exact (base hv pr h5).2.trans (OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1.B_anti (a:=37) (by decide) hh)
+      _ = (env 37)^T.card := Finset.prod_const _
+      _ ≤ _ := pow_le_pow_right₀ (by norm_num [env]) (by omega)
+  have hsplit := Finset.prod_filter_mul_prod_filter_not H (·∈little) (weight bad)
+  change (∏p∈F,weight bad p)*(∏p∈T,weight bad p) = _ at hsplit
+  have nonneg : 0≤ ∏p∈F,weight bad p := Finset.prod_nonneg fun p hp =>
+    (cost_nonneg p).trans (base hv (good p (hF hp)).1 (good p (hF hp)).2).1
+  have bound := hsplit.ge.trans (mul_le_mul_of_nonneg_left tbound nonneg)
+  exact ⟨bound.trans htable.1,fun hr => bound.trans (htable.2 (hr.imp_right (fun h hsub => h (hsub.trans hF))))⟩
+
+theorem head_regular {bad : ℕ} (hv : valid bad) (H : Finset ℕ) (hc : H.card≤4)
+    (good : ∀p∈H,p.Prime ∧ 5≤p) (terminal : ∀p∈H,∀q∈H,¬p∣q+1)
+    (hreg : bad≠0 ∨ ¬({5,7,11,17}:Finset ℕ) ⊆ H) : (∏ p∈H,weight bad p) ≤ 3649/2000 :=
+  (all_head hv H hc good terminal).2 hreg
+
+theorem head_unconditional {bad : ℕ} (hv : valid bad) (H : Finset ℕ) (hc : H.card≤4)
+    (good : ∀p∈H,p.Prime ∧ 5≤p) (terminal : ∀p∈H,∀q∈H,¬p∣q+1) :
+    (∏ p∈H,weight bad p) ≤ 913/500 := (all_head hv H hc good terminal).1
+
+end FiveTerminalCertificate
+
+namespace UnitaryFiveTerminals
+open Finset
+
+private theorem large_tail (L : Finset ℕ) (W : ℕ) (weight : ℕ → ℚ) (hc : L.card≤W)
+    (large : ∀ p∈L, 8600*W < p)
+    (good : ∀ p∈L, 0 ≤ weight p ∧ weight p≤((p:ℚ)+1)/((p:ℚ)-1)) :
+    ∏ p∈L, weight p ≤ 4300/4299 := by
+  classical
+  by_cases hw : W=0
+  · have hz : L=∅ := Finset.card_eq_zero.mp (by omega)
+    norm_num [hz]
+  have hW : (0:ℝ)<W := by exact_mod_cast Nat.pos_of_ne_zero hw
+  have each (p : ℕ) (hp : p∈L) : (weight p : ℝ) ≤ Real.exp (1/(4300*(W:ℝ))) := by
+    have hge : (8600:ℝ)*W+1≤p := by exact_mod_cast large p hp
+    have h : (weight p:ℝ) ≤ ((p:ℝ)+1)/((p:ℝ)-1) := by exact_mod_cast (good p hp).2
+    apply h.trans
+    apply le_trans _ (Real.add_one_le_exp _)
+    rw [div_le_iff₀ (by linarith)]
+    field_simp
+    nlinarith
+  apply (Rat.cast_le (K:=ℝ)).mp
+  push_cast
+  calc
+    _ ≤ ∏ _p∈L, Real.exp (1/(4300*(W:ℝ))) :=
+      Finset.prod_le_prod (fun p hp => by exact_mod_cast (good p hp).1) each
+    _ = Real.exp ((L.card:ℝ)*(1/(4300*(W:ℝ)))) := by rw [Finset.prod_const,Real.exp_nat_mul]
+    _ ≤ Real.exp (1/4300) := by
+      apply Real.exp_le_exp.mpr
+      have hcle : (L.card:ℝ)≤W := by exact_mod_cast hc
+      calc
+        _ ≤ (W:ℝ)*(1/(4300*(W:ℝ))) := by gcongr
+        _ = _ := by field_simp
+    _ ≤ _ := by
+      have h := Real.exp_bound_div_one_sub_of_interval (by norm_num : (0:ℝ)≤1/4300) (by norm_num)
+      norm_num at h ⊢
+      exact h
+
+/-- Five terminal primes already occur below 8600 W. The finite rational
+comparisons are explicit parameters so that each certificate can be checked separately. -/
+theorem five_small_terminals
+    (wt : ℕ → ℕ → ℚ)
+    (base : ∀ b∈({0,257,401,617}:Finset ℕ), ∀ p : ℕ, p.Prime → 5≤p →
+      UnitaryTerminalMass.cost p ≤ wt b p ∧ wt b p ≤ ((p:ℚ)+1)/((p:ℚ)-1))
+    (step : ∀ b∈({0,257,401,617}:Finset ℕ), ∀ c p : ℕ, c.Prime → p.Prime → 5≤c → 5≤p →
+      p≠b → c∣p+1 → UnitaryTerminalMass.cost c*wt b p ≤ wt b c)
+    (heads : ∀ b∈({0,257,401,617}:Finset ℕ), ∀ H : Finset ℕ, H.card≤4 →
+      (∀ p∈H, p.Prime ∧ 5≤p) → (∀ p∈H, ∀ q∈H, ¬p∣q+1) →
+      (∏ p∈H,wt b p) ≤ 913/500 ∧
+      ((b≠0 ∨ ¬({5,7,11,17}:Finset ℕ) ⊆ H) → (∏ p∈H,wt b p) ≤ 3649/2000))
+    (W n : ℕ) (hn : Erdos1052.IsUnitaryPerfect n) (h6 : 6≤n.factorization 3) :
+    let P := n.primeFactors.filter (fun p => p≠2 ∧ n.factorization p=1)
+    let leaves := P.filter (fun p => ∀ c∈P, ¬c∣p+1)
+    leaves.card≤W → 5≤(leaves.filter (fun p => p≤8600*W)).card := by
+  classical
+  intro P leaves hW
+  by_contra! hfew
+  have h15 := UnitaryBinaryMinimum.fifteen_le_binary_exponent hn h6
+  have prime (p : ℕ) (hp : p∈P) : p.Prime ∧ 5≤p := by
+    obtain ⟨hm,h2,h1⟩ := Finset.mem_filter.mp hp
+    have pp := Nat.prime_of_mem_primeFactors hm
+    have hnot : p≠3 := by rintro rfl; omega
+    obtain ⟨z,hz⟩ := pp.odd_of_ne_two h2
+    have := pp.two_le
+    exact ⟨pp,by omega⟩
+  obtain ⟨b,hb,hnot,hall⟩ : ∃ b∈({0,257,401,617}:Finset ℕ), b∉P ∧
+      (b=0 → ({257,401,617}:Finset ℕ) ⊆ P) := by
+    by_cases h : ({257,401,617}:Finset ℕ) ⊆ P
+    · exact ⟨0,by decide,(fun hm => Nat.not_prime_zero (prime 0 hm).1),fun _ => h⟩
+    · obtain ⟨p,hp,hP⟩ := Finset.not_subset.mp h
+      have hne : p≠0 := by rintro rfl; contradiction
+      exact ⟨p,Finset.mem_insert.mpr (Or.inr hp),hP,fun e => (hne e).elim⟩
+  obtain ⟨L,hL,hmass⟩ := UnitaryTerminalMass.net_terminal_bound hn h6 h15
+    PrimeSquareZeta.finite_prime_square_product (wt b) b (fun p hp h5 => (base b hb p hp h5).1)
+    (step b hb) hnot
+  let H := L.filter (fun p => p≤8600*W)
+  let J := L.filter (fun p => ¬p≤8600*W)
+  have hLP (p : ℕ) (hm : p∈L) : p∈P := (Finset.mem_filter.mp (hL hm)).1
+  have hHP (p : ℕ) (hm : p∈H) : p∈P := hLP p (Finset.mem_filter.mp hm).1
+  have hcH : H.card≤4 := by
+    have h := Finset.card_le_card (Finset.filter_subset_filter (p:=fun p => p≤8600*W) hL)
+    change H.card ≤ (leaves.filter (fun p => p≤8600*W)).card at h
+    omega
+  have hheads := heads b hb H hcH (fun p hp => prime p (hHP p hp)) (fun p hp q hq =>
+    (Finset.mem_filter.mp (hL (Finset.mem_filter.mp hq).1)).2 p (hHP p hp))
+  have hpos (p : ℕ) (hp : p∈L) : 0≤wt b p := by
+    have h := prime p (hLP p hp)
+    exact (show 0≤UnitaryTerminalMass.cost p by unfold UnitaryTerminalMass.cost; positivity).trans (base b hb p h.1 h.2).1
+  have ht := large_tail J W (wt b)
+    ((Finset.card_le_card (Finset.filter_subset _ _)).trans ((Finset.card_le_card hL).trans hW))
+    (fun p hp => lt_of_not_ge (Finset.mem_filter.mp hp).2)
+    (fun p hp => by
+      have h := (Finset.mem_filter.mp hp).1
+      have pp := prime p (hLP p h)
+      exact ⟨hpos p h,(base b hb p pp.1 pp.2).2⟩)
+  rw [← Finset.prod_filter_mul_prod_filter_not L (fun p => p≤8600*W)] at hmass
+  have combine (e : ℕ) (he : e≤n.factorization 3) (r : ℚ) (hr : ∏ p∈H,wt b p ≤ r) :
+      (2:ℚ) ≤ (32769/32768)*(1+1/(3:ℚ)^e)*(10944/10000)*(r*(4300/4299)) := by
+    have hprod := mul_le_mul hr ht (Finset.prod_nonneg (fun p hp => hpos p (Finset.mem_filter.mp hp).1))
+      ((Finset.prod_nonneg (fun p hp => hpos p (Finset.mem_filter.mp hp).1)).trans hr)
+    apply hmass.trans
+    apply mul_le_mul _ hprod (mul_nonneg
+      (Finset.prod_nonneg (fun p hp => hpos p (Finset.mem_filter.mp hp).1))
+      (Finset.prod_nonneg (fun p hp => hpos p (Finset.mem_filter.mp hp).1))) (by positivity)
+    gcongr
+    norm_num
+  by_cases hregular : b≠0 ∨ ¬({5,7,11,17}:Finset ℕ) ⊆ H
+  · have h := combine 6 h6 _ (hheads.2 hregular)
+    norm_num at h
+  · push Not at hregular
+    have hlisted : ({5,11,17,257,401,617}:Finset ℕ) ⊆ P := by
+      have h1 : ({5,7,11,17}:Finset ℕ) ⊆ P := hregular.2.trans (fun p hp => hHP p hp)
+      have h2 := hall hregular.1
+      intro p hp
+      simp only [Finset.mem_insert,Finset.mem_singleton] at hp
+      rcases hp with rfl|rfl|rfl|rfl|rfl|rfl <;> first | exact h1 (by decide) | exact h2 (by decide)
+    have h7 := UnitaryTerminalMass.seven_ternary_contributions hn (fun p hp =>
+      ⟨(Finset.mem_filter.mp (hlisted hp)).1,(Finset.mem_filter.mp (hlisted hp)).2.2⟩)
+    have h := combine 7 h7 _ hheads.1
+    norm_num at h
+
+end UnitaryFiveTerminals
+
+namespace UnitaryFiveTerminals
+
+/-- A unitary-perfect number with v₃ at least six has at least five simple
+terminal prime divisors no larger than 8600 times its number of terminals. -/
+theorem window (W n : ℕ) (hn : Erdos1052.IsUnitaryPerfect n) (h6 : 6≤n.factorization 3) :
+    let P := n.primeFactors.filter (fun p => p≠2 ∧ n.factorization p=1)
+    let L := P.filter (fun p => ∀ q∈P, ¬q∣p+1)
+    L.card≤W → 5≤(L.filter (fun p => p≤8600*W)).card := by
+  apply five_small_terminals FiveTerminalCertificate.weight _ _ _ W n hn h6
+  · intro b hb p hp h5
+    exact FiveTerminalCertificate.base hb hp h5
+  · intro b hb c p hc hp hc5 hp5 hbad hd
+    exact FiveTerminalCertificate.step hb hc hp hc5 hp5 hbad hd
+  · intro b hb H hc hpr hleaf
+    exact ⟨FiveTerminalCertificate.head_unconditional hb H hc hpr hleaf,
+      FiveTerminalCertificate.head_regular hb H hc hpr hleaf⟩
+
+end UnitaryFiveTerminals
+
+theorem OMA.solution :
+    OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1_H3_R1_H1_R1_H1_R3_H3_R2_H2_R1.H1 := by
+  intro W n hn h6 P L hW
+  have h := UnitaryFiveTerminals.window W n hn h6 hW
+  apply h.trans (Finset.card_le_card ?_)
+  intro p hp
+  obtain ⟨hm,hp'⟩ := Finset.mem_filter.mp hp
+  refine Finset.mem_filter.mpr ⟨hm,?_⟩
+  change p≤8600*W at hp'
+  omega

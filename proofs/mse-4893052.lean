@@ -9,22 +9,6 @@ import OMAStatements.S_mse_4893052
 namespace OMA.S_mse_4893052
 open MeasureTheory
 
-/-- In coordinates rotated through the contact point, a displacement along the
-tangent line has zero real part. This verifies the intersection formula. -/
-theorem meetTangents_on_tangent (u v : Circle) (h : (u:ℂ)+v≠0) :
-    ((meetTangents u v - u)/(u:ℂ)).re = 0 := by
-  have hz : (meetTangents u v-u)/(u:ℂ) = ((v:ℂ)-u)/(u+v:ℂ) := by
-    unfold meetTangents
-    field_simp [h,Circle.coe_ne_zero u]
-    ring
-  rw [hz,Complex.div_re,← add_div]
-  have hu := Circle.normSq_coe u
-  have hv := Circle.normSq_coe v
-  rw [Complex.normSq_apply] at hu hv
-  simp only [Complex.sub_re,Complex.sub_im,Complex.add_re,Complex.add_im]
-  rw [show ((v:ℂ).re-(u:ℂ).re)*((u:ℂ).re+(v:ℂ).re)+
-    ((v:ℂ).im-(u:ℂ).im)*((u:ℂ).im+(v:ℂ).im)=0 by linarith only [hu,hv], zero_div]
-
 private lemma scaled_ratios (a b c d : ℝ) (hd : d≠0) :
     ratios (d*a) (d*b) (d*c) = ratios a b c := by
   by_cases h : a*b*c=0
@@ -117,7 +101,6 @@ theorem OMA.solution : type_of% @OMA.S_mse_4893052.main := by
     measurePreserving_pi (fun _ => μ) (fun _ => μ) (fun _ => square_preserves μ)
   change Measure.map inscribed ρ = Measure.map tangential ρ
   calc
-    _ = Measure.map inscribed (Measure.map f ρ) := by
-      rw [hm.map_eq]
+    _ = Measure.map inscribed (Measure.map f ρ) := by rw [hm.map_eq]
     _ = Measure.map (inscribed ∘ f) ρ := Measure.map_map measurable_inscribed hm.measurable
     _ = _ := by rw [show inscribed ∘ f = tangential from funext pointwise_shape]

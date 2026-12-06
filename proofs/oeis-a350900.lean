@@ -16,18 +16,10 @@ open scoped ArithmeticFunction.zeta
 
 private theorem p1 (n : ℕ) (F : ℕ → ℂ) (h : F n = F 0) :
     ∑ i ∈ Icc 1 n, F i = ∑ i ∈ range n, F i := by
-  have hi : insert 0 (Icc 1 n) = range (n + 1) := by
-    ext i
-    simp only [mem_insert, mem_Icc, mem_range]
-    omega
-  have hr : insert n (range n) = range (n + 1) := by
-    ext i
-    simp only [mem_insert, mem_range]
-    omega
+  have hi : insert 0 (Icc 1 n) = range (n + 1) := by ext; simp; omega
+  have hr : insert n (range n) = range (n + 1) := by ext; simp; omega
   have he := congrArg (fun s : Finset ℕ => ∑ i ∈ s, F i) (hi.trans hr.symm)
-  have hzero : 0 ∉ Icc 1 n := by simp
-  have hn : n ∉ range n := by simp
-  rw [sum_insert hzero, sum_insert hn, h] at he
+  rw [sum_insert (by simp), sum_insert (by simp), h] at he
   exact add_left_cancel he
 
 private theorem p2 (n : ℕ) (hn : n ≠ 0) (F : ℕ → ℂ) :
@@ -36,8 +28,8 @@ private theorem p2 (n : ℕ) (hn : n ≠ 0) (F : ℕ → ℂ) :
   have hmap (j : ℕ) (_ : j ∈ range n) : n.gcd j ∈ n.divisors :=
     Nat.mem_divisors.mpr ⟨Nat.gcd_dvd_left n j, hn⟩
   rw [← sum_fiberwise_of_maps_to' hmap F]
-  refine sum_congr rfl fun d hd => ?_
-  rw [sum_const, nsmul_eq_mul, Nat.totient_div_of_dvd (Nat.dvd_of_mem_divisors hd)]
+  exact sum_congr rfl fun d hd => by
+    rw [sum_const, nsmul_eq_mul, Nat.totient_div_of_dvd (Nat.dvd_of_mem_divisors hd)]
 
 private theorem p3 (g q : ℕ) (F : ℕ → ℂ) :
     ∑ k ∈ range (q * g), F (g.gcd k) = (q : ℂ) * ∑ k ∈ range g, F (g.gcd k) := by
@@ -86,8 +78,7 @@ private theorem p7 (f : ℕ → ℂ) (n : ℕ) :
       refine sum_congr rfl fun g hg => ?_
       dsimp only [F]
       rw [p6 f n g (Nat.pos_of_mem_divisors hg) (Nat.dvd_of_mem_divisors hg)]
-      change ((n / g).totient : ℂ) * (((n / g : ℕ) : ℂ) * (p4 f * ζ) g) =
-        (p4 f * ζ) g * (((n / g : ℕ) : ℂ) * ((n / g).totient : ℂ))
+      simp [p4]
       ring
     _ = (p4 f * (ζ * p4 (fun d => (d : ℂ)))) n := by rw [mul_assoc]
 
@@ -129,12 +120,8 @@ theorem OMA.solution : type_of% @OMA.S_oeis_a350900.main := by
       isMultiplicative_zeta.natCast
     have hm := (p10 f hf).mul
       (hζ.mul (p10 _ hid))
-    refine ⟨?_, ?_⟩
-    · rw [p7]
-      exact hm.1
-    · intro a b hab
-      simp only [p7]
-      exact hm.2 hab
+    rw [funext (p7 f)]
+    exact hm
   · intro n _
     rw [p9]
     refine sum_congr rfl fun d hd => ?_

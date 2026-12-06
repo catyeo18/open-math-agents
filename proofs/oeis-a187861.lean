@@ -4,11 +4,7 @@ namespace OMA.S_oeis_a187861
 
 open Finset
 
-
-
-
 instance (n k : ℕ) : DecidablePred (IsTour n k) := fun p => by unfold IsTour; infer_instance
-
 
 /-! ## Tours as a starting square and a displacement sequence -/
 
@@ -729,15 +725,6 @@ lemma sum_term_dfs0 {M : Type*} [AddCommMonoid M] (φ : ℕ → ℕ → M) (m : 
   congr 1
   exact List.map_congr_left (fun L _ => term_eq_termV φ L)
 
-/-- The sum over the move lists, as the search that the kernel evaluates. -/
-lemma sum_term_dfs {M : Type*} [AddCommMonoid M] (φ : ℕ → ℕ → M) (m : ℕ) :
-    ((allL m).map (term φ)).sum =
-      dfsNR φ (2 * m) m [(2 * m, 2 * m)] (2 * m, 2 * m, 2 * m, 2 * m) := by
-  rw [dfsNR_eq, dfsN_eq φ (2 * m) m _ _ le_rfl le_rfl le_rfl le_rfl]
-  have e1 : [(2 * m, 2 * m)].map (unshift (2 * m)) = [0] := by simp [unshift]
-  have e2 : unshiftB (2 * m) (2 * m, 2 * m, 2 * m, 2 * m) = box [0] := by simp [unshiftB, box]
-  rw [e1, e2, dfsB_eq, sum_term_dfs0]
-
 /-! The statistics packed into one natural number for the kernel, one base 2^24 digit each:
 the count, the sums of w + h and w h, the number of walks wider than the bound, and the
 small values. The widths are at most four per move, which keeps every digit below the base. -/
@@ -833,25 +820,6 @@ def enc (w h : ℕ) : ℕ :=
 /-- The reflections generating the symmetries of the square: swap the coordinates, negate the
 column, negate the row. -/
 def sw (p : ℤ × ℤ) : ℤ × ℤ := (p.2, p.1)
-def nx (p : ℤ × ℤ) : ℤ × ℤ := (-p.1, p.2)
-def ny (p : ℤ × ℤ) : ℤ × ℤ := (p.1, -p.2)
-
-lemma foldr_max_neg (l : List ℤ) : (l.map (fun x => -x)).foldr max 0 = -(l.foldr min 0) := by
-  induction l with
-  | nil => simp
-  | cons a l ih => simp only [List.map_cons, List.foldr_cons, ih, max_neg_neg]
-
-lemma foldr_min_neg (l : List ℤ) : (l.map (fun x => -x)).foldr min 0 = -(l.foldr max 0) := by
-  induction l with
-  | nil => simp
-  | cons a l ih => simp only [List.map_cons, List.foldr_cons, ih, min_neg_neg]
-
-lemma lw_neg (l : List ℤ) : lw (l.map (fun x => -x)) = lw l := by
-  unfold lw
-  rw [foldr_max_neg, foldr_min_neg]
-  congr 1
-  ring
-
 lemma dfs_map {M : Type*} [AddCommMonoid M] (φ : ℕ → ℕ → M) (g : ℤ × ℤ → ℤ × ℤ)
     (hadd : ∀ p v, g (p + v) = g p + g v) (h0 : g 0 = 0) (hinj : Function.Injective g)
     (hperm : (moves.map g).Perm moves)
@@ -892,36 +860,6 @@ lemma dfs_sw {M : Type*} [AddCommMonoid M] (φ : ℕ → ℕ → M) (hsym : ∀ 
         show (vis.map sw).map Prod.snd = vis.map Prod.fst by
           simp [sw, List.map_map, Function.comp_def]]
       exact hsym _ _)
-
-lemma dfs_nx {M : Type*} [AddCommMonoid M] (φ : ℕ → ℕ → M) (hperm : (moves.map nx).Perm moves) :
-    ∀ (m : ℕ) (vis : List (ℤ × ℤ)), dfs φ m (vis.map nx) = dfs φ m vis :=
-  dfs_map φ nx (fun p v => Prod.ext (by simp only [nx, Prod.fst_add]; ring)
-      (by simp only [nx, Prod.snd_add]))
-    (by simp [nx])
-    (fun p q h => by
-      simp only [nx, Prod.mk.injEq, neg_inj] at h
-      exact Prod.ext h.1 h.2)
-    hperm
-    (fun vis => by
-      rw [show (vis.map nx).map Prod.fst = (vis.map Prod.fst).map (fun x => -x) by
-          simp [nx, List.map_map, Function.comp_def],
-        show (vis.map nx).map Prod.snd = vis.map Prod.snd by
-          simp [nx, List.map_map, Function.comp_def], lw_neg])
-
-lemma dfs_ny {M : Type*} [AddCommMonoid M] (φ : ℕ → ℕ → M) (hperm : (moves.map ny).Perm moves) :
-    ∀ (m : ℕ) (vis : List (ℤ × ℤ)), dfs φ m (vis.map ny) = dfs φ m vis :=
-  dfs_map φ ny (fun p v => Prod.ext (by simp only [ny, Prod.fst_add])
-      (by simp only [ny, Prod.snd_add]; ring))
-    (by simp [ny])
-    (fun p q h => by
-      simp only [ny, Prod.mk.injEq, neg_inj] at h
-      exact Prod.ext h.1 h.2)
-    hperm
-    (fun vis => by
-      rw [show (vis.map ny).map Prod.snd = (vis.map Prod.snd).map (fun x => -x) by
-          simp [ny, List.map_map, Function.comp_def],
-        show (vis.map ny).map Prod.fst = vis.map Prod.fst by
-          simp [ny, List.map_map, Function.comp_def], lw_neg])
 
 lemma moves_ne : ∀ v ∈ moves, v ≠ 0 := by decide
 
@@ -1004,10 +942,7 @@ lemma encs : ∑ D ∈ SA, enc (wX D) (wY D) = 351876593433857909573258405335160
   decide +kernel
 
 lemma bnd0 : ∑ D ∈ SA, (1) < 16777216 :=
-  sum_lt (c := 400) (fun D hD => by
-    obtain ⟨hw, hh⟩ := widths_SA D hD
-    norm_num)
-    (by norm_num)
+  sum_lt (c := 400) (fun _ _ => by norm_num) (by norm_num)
 
 lemma bnd1 : ∑ D ∈ SA, (wX D + wY D) < 16777216 :=
   sum_lt (c := 400) (fun D hD => by
@@ -1022,64 +957,12 @@ lemma bnd2 : ∑ D ∈ SA, (wX D * wY D) < 16777216 :=
     (by norm_num)
 
 lemma bnd3 : ∑ D ∈ SA, (if 10 < wX D ∨ 10 < wY D then 1 else 0) < 16777216 :=
-  sum_lt (c := 400) (fun D hD => by
-    obtain ⟨hw, hh⟩ := widths_SA D hD
-    split_ifs <;> norm_num)
-    (by norm_num)
+  sum_lt (c := 400) (fun _ _ => by split_ifs <;> norm_num) (by norm_num)
 
-lemma bnd4 : ∑ D ∈ SA, ((1 - wX D) * (1 - wY D)) < 16777216 :=
-  sum_lt (c := 400) (fun D hD => by
-    obtain ⟨hw, hh⟩ := widths_SA D hD
-    exact (Nat.mul_le_mul (Nat.sub_le 1 _) (Nat.sub_le 1 _)).trans (by norm_num))
-    (by norm_num)
-
-lemma bnd5 : ∑ D ∈ SA, ((2 - wX D) * (2 - wY D)) < 16777216 :=
-  sum_lt (c := 400) (fun D hD => by
-    obtain ⟨hw, hh⟩ := widths_SA D hD
-    exact (Nat.mul_le_mul (Nat.sub_le 2 _) (Nat.sub_le 2 _)).trans (by norm_num))
-    (by norm_num)
-
-lemma bnd6 : ∑ D ∈ SA, ((3 - wX D) * (3 - wY D)) < 16777216 :=
-  sum_lt (c := 400) (fun D hD => by
-    obtain ⟨hw, hh⟩ := widths_SA D hD
-    exact (Nat.mul_le_mul (Nat.sub_le 3 _) (Nat.sub_le 3 _)).trans (by norm_num))
-    (by norm_num)
-
-lemma bnd7 : ∑ D ∈ SA, ((4 - wX D) * (4 - wY D)) < 16777216 :=
-  sum_lt (c := 400) (fun D hD => by
-    obtain ⟨hw, hh⟩ := widths_SA D hD
-    exact (Nat.mul_le_mul (Nat.sub_le 4 _) (Nat.sub_le 4 _)).trans (by norm_num))
-    (by norm_num)
-
-lemma bnd8 : ∑ D ∈ SA, ((5 - wX D) * (5 - wY D)) < 16777216 :=
-  sum_lt (c := 400) (fun D hD => by
-    obtain ⟨hw, hh⟩ := widths_SA D hD
-    exact (Nat.mul_le_mul (Nat.sub_le 5 _) (Nat.sub_le 5 _)).trans (by norm_num))
-    (by norm_num)
-
-lemma bnd9 : ∑ D ∈ SA, ((6 - wX D) * (6 - wY D)) < 16777216 :=
-  sum_lt (c := 400) (fun D hD => by
-    obtain ⟨hw, hh⟩ := widths_SA D hD
-    exact (Nat.mul_le_mul (Nat.sub_le 6 _) (Nat.sub_le 6 _)).trans (by norm_num))
-    (by norm_num)
-
-lemma bnd10 : ∑ D ∈ SA, ((7 - wX D) * (7 - wY D)) < 16777216 :=
-  sum_lt (c := 400) (fun D hD => by
-    obtain ⟨hw, hh⟩ := widths_SA D hD
-    exact (Nat.mul_le_mul (Nat.sub_le 7 _) (Nat.sub_le 7 _)).trans (by norm_num))
-    (by norm_num)
-
-lemma bnd11 : ∑ D ∈ SA, ((8 - wX D) * (8 - wY D)) < 16777216 :=
-  sum_lt (c := 400) (fun D hD => by
-    obtain ⟨hw, hh⟩ := widths_SA D hD
-    exact (Nat.mul_le_mul (Nat.sub_le 8 _) (Nat.sub_le 8 _)).trans (by norm_num))
-    (by norm_num)
-
-lemma bnd12 : ∑ D ∈ SA, ((9 - wX D) * (9 - wY D)) < 16777216 :=
-  sum_lt (c := 400) (fun D hD => by
-    obtain ⟨hw, hh⟩ := widths_SA D hD
-    exact (Nat.mul_le_mul (Nat.sub_le 9 _) (Nat.sub_le 9 _)).trans (by norm_num))
-    (by norm_num)
+private def q (k : ℕ) (D : Fin 5 → ℤ × ℤ) : ℕ := (k - wX D) * (k - wY D)
+private lemma ql (k : ℕ) (hk : k ≤ 20) : ∑ D ∈ SA, q k D < 16777216 :=
+  sum_lt (c := 400) (fun D hD => (Nat.mul_le_mul (Nat.sub_le k _) (Nat.sub_le k _)).trans
+    ((Nat.mul_le_mul hk hk).trans (by norm_num))) (by norm_num)
 
 lemma digits :
     ∑ D ∈ SA, (1) = 28294 ∧
@@ -1109,49 +992,41 @@ lemma digits :
   obtain ⟨e3, h4⟩ := digit bnd3 h3
   rw [show (74512767001520962936383227184976895355627314858424891321613012747419648 % 16777216 : ℕ) = 0 by norm_num] at e3
   rw [show (74512767001520962936383227184976895355627314858424891321613012747419648 / 16777216 : ℕ) = 4441307008357105430149032305775695762373644999171786983109296128 by norm_num] at h4
-  obtain ⟨e4, h5⟩ := digit bnd4 h4
+  obtain ⟨e4, h5⟩ := digit (ql 1 (by norm_num)) h4
   rw [show (4441307008357105430149032305775695762373644999171786983109296128 % 16777216 : ℕ) = 0 by norm_num] at e4
   rw [show (4441307008357105430149032305775695762373644999171786983109296128 / 16777216 : ℕ) = 264722526571578111061396140204411492489197552154766737408 by norm_num] at h5
-  obtain ⟨e5, h6⟩ := digit bnd5 h5
+  obtain ⟨e5, h6⟩ := digit (ql 2 (by norm_num)) h5
   rw [show (264722526571578111061396140204411492489197552154766737408 % 16777216 : ℕ) = 0 by norm_num] at e5
   rw [show (264722526571578111061396140204411492489197552154766737408 / 16777216 : ℕ) = 15778692160342819157922037852073400765013548860238 by norm_num] at h6
-  obtain ⟨e6, h7⟩ := digit bnd6 h6
+  obtain ⟨e6, h7⟩ := digit (ql 3 (by norm_num)) h6
   rw [show (15778692160342819157922037852073400765013548860238 % 16777216 : ℕ) = 846 by norm_num] at e6
   rw [show (15778692160342819157922037852073400765013548860238 / 16777216 : ℕ) = 940483341237474629755141607050502345860812 by norm_num] at h7
-  obtain ⟨e7, h8⟩ := digit bnd7 h7
+  obtain ⟨e7, h8⟩ := digit (ql 4 (by norm_num)) h7
   rw [show (940483341237474629755141607050502345860812 % 16777216 : ℕ) = 9932 by norm_num] at e7
   rw [show (940483341237474629755141607050502345860812 / 16777216 : ℕ) = 56057175471632160529800749245315930 by norm_num] at h8
-  obtain ⟨e8, h9⟩ := digit bnd8 h8
+  obtain ⟨e8, h9⟩ := digit (ql 5 (by norm_num)) h8
   rw [show (56057175471632160529800749245315930 % 16777216 : ℕ) = 47962 by norm_num] at e8
   rw [show (56057175471632160529800749245315930 / 16777216 : ℕ) = 3341268031098375352013155773 by norm_num] at h9
-  obtain ⟨e9, h10⟩ := digit bnd9 h9
+  obtain ⟨e9, h10⟩ := digit (ql 6 (by norm_num)) h9
   rw [show (3341268031098375352013155773 % 16777216 : ℕ) = 126397 by norm_num] at e9
   rw [show (3341268031098375352013155773 / 16777216 : ℕ) = 199155094092987498761 by norm_num] at h10
-  obtain ⟨e10, h11⟩ := digit bnd10 h10
+  obtain ⟨e10, h11⟩ := digit (ql 7 (by norm_num)) h10
   rw [show (199155094092987498761 % 16777216 : ℕ) = 262409 by norm_num] at e10
   rw [show (199155094092987498761 / 16777216 : ℕ) = 11870568638622 by norm_num] at h11
-  obtain ⟨e11, h12⟩ := digit bnd11 h11
+  obtain ⟨e11, h12⟩ := digit (ql 8 (by norm_num)) h11
   rw [show (11870568638622 % 16777216 : ℕ) = 452766 by norm_num] at e11
   rw [show (11870568638622 / 16777216 : ℕ) = 707541 by norm_num] at h12
   exact ⟨e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, h12⟩
 
 lemma sa_card : SA.card = 28294 := by
-  have h := digits.1
-  rw [Finset.card_eq_sum_ones]
-  exact h
+  rw [Finset.card_eq_sum_ones]; exact digits.1
 
-lemma sa_sum : ∑ D ∈ SA, (wX D + wY D) = 224508 := by
-  have h := digits.2.1
-  exact h
+lemma sa_sum : ∑ D ∈ SA, (wX D + wY D) = 224508 := digits.2.1
 
-lemma sa_prod : ∑ D ∈ SA, wX D * wY D = 433614 := by
-  have h := digits.2.2.1
-  exact h
+lemma sa_prod : ∑ D ∈ SA, wX D * wY D = 433614 := digits.2.2.1
 
 lemma sa_max : ∀ D ∈ SA, wX D ≤ 10 ∧ wY D ≤ 10 := by
-  have h : ∑ D ∈ SA, (if 10 < wX D ∨ 10 < wY D then 1 else 0) = 0 := by
-    have h := digits.2.2.2.1
-    exact h
+  have h : ∑ D ∈ SA, (if 10 < wX D ∨ 10 < wY D then 1 else 0) = 0 := digits.2.2.2.1
   intro D hD
   have := (Finset.sum_eq_zero_iff.1 h) D hD
   by_cases hc : 10 < wX D ∨ 10 < wY D
@@ -1174,85 +1049,22 @@ theorem quadratic (n : ℕ) (hn : 10 ≤ n) : (a n : ℤ) = 28294 * n ^ 2 - 2245
   rw [h1, h2]
   simp
 
-/-- The values below the quadratic range, computed in the kernel. -/
-lemma a_list (n : ℕ) : a n = ((allL 5).map (term (fun w h => (n - w) * (n - h)))).sum := by
-  rw [a_formula']
-  exact sa_sum_list (fun w h => (n - w) * (n - h))
-
-lemma small1 : a 1 = 0 := by
-  have h := digits.2.2.2.2.1
-  rw [a_formula']
-  exact h
-
-lemma small2 : a 2 = 0 := by
-  have h := digits.2.2.2.2.2.1
-  rw [a_formula']
-  exact h
-
-lemma small3 : a 3 = 846 := by
-  have h := digits.2.2.2.2.2.2.1
-  rw [a_formula']
-  exact h
-
-lemma small4 : a 4 = 9932 := by
-  have h := digits.2.2.2.2.2.2.2.1
-  rw [a_formula']
-  exact h
-
-lemma small5 : a 5 = 47962 := by
-  have h := digits.2.2.2.2.2.2.2.2.1
-  rw [a_formula']
-  exact h
-
-lemma small6 : a 6 = 126397 := by
-  have h := digits.2.2.2.2.2.2.2.2.2.1
-  rw [a_formula']
-  exact h
-
-lemma small7 : a 7 = 262409 := by
-  have h := digits.2.2.2.2.2.2.2.2.2.2.1
-  rw [a_formula']
-  exact h
-
-lemma small8 : a 8 = 452766 := by
-  have h := digits.2.2.2.2.2.2.2.2.2.2.2.1
-  rw [a_formula']
-  exact h
-
-lemma small9 : a 9 = 707541 := by
-  have h := digits.2.2.2.2.2.2.2.2.2.2.2.2
-  rw [a_formula']
-  exact h
-
-theorem small : a 1 = 0 ∧ a 2 = 0 ∧ a 3 = 846 ∧ a 4 = 9932 ∧ a 5 = 47962 ∧ a 6 = 126397 ∧ a 7 = 262409 ∧ a 8 = 452766 ∧ a 9 = 707541 :=
-  ⟨small1, small2, small3, small4, small5, small6, small7, small8, small9⟩
-
-theorem a_zero : a 0 = 0 := by
-  rw [a_formula']
-  apply Finset.sum_eq_zero
-  intro D _
-  simp
-
 theorem vals : (a 0 : ℤ) = 0 ∧ (a 1 : ℤ) = 0 ∧ (a 2 : ℤ) = 0 ∧ (a 3 : ℤ) = 846 ∧ (a 4 : ℤ) = 9932 ∧ (a 5 : ℤ) = 47962 ∧ (a 6 : ℤ) = 126397 ∧ (a 7 : ℤ) = 262409 ∧ (a 8 : ℤ) = 452766 ∧ (a 9 : ℤ) = 707541 ∧ (a 10 : ℤ) = 1017934 ∧ (a 11 : ℤ) = 1387600 ∧ (a 12 : ℤ) = 1813854 ∧ (a 13 : ℤ) = 2296696 := by
-  obtain ⟨s1, s2, s3, s4, s5, s6, s7, s8, s9⟩ := small
-  exact ⟨by rw [a_zero]; norm_num,
-    by rw [s1]; norm_num,
-    by rw [s2]; norm_num,
-    by rw [s3]; norm_num,
-    by rw [s4]; norm_num,
-    by rw [s5]; norm_num,
-    by rw [s6]; norm_num,
-    by rw [s7]; norm_num,
-    by rw [s8]; norm_num,
-    by rw [s9]; norm_num,
+  obtain ⟨-, -, -, -, s1, s2, s3, s4, s5, s6, s7, s8, s9⟩ := digits
+  exact ⟨by simp [a_formula'],
+    by rw [(a_formula' 1).trans s1]; norm_num,
+    by rw [(a_formula' 2).trans s2]; norm_num,
+    by rw [(a_formula' 3).trans s3]; norm_num,
+    by rw [(a_formula' 4).trans s4]; norm_num,
+    by rw [(a_formula' 5).trans s5]; norm_num,
+    by rw [(a_formula' 6).trans s6]; norm_num,
+    by rw [(a_formula' 7).trans s7]; norm_num,
+    by rw [(a_formula' 8).trans s8]; norm_num,
+    by rw [(a_formula' 9).trans s9]; norm_num,
     by rw [quadratic 10 (by norm_num)]; norm_num,
     by rw [quadratic 11 (by norm_num)]; norm_num,
     by rw [quadratic 12 (by norm_num)]; norm_num,
     by rw [quadratic 13 (by norm_num)]; norm_num⟩
-
-/-- Hardin's empirical quadratic, for n > 9. -/
-theorem quadratic' (n : ℕ) (hn : 9 < n) : (a n : ℤ) = 28294 * n ^ 2 - 224508 * n + 433614 := by
-  exact quadratic n (by omega)
 
 /-- Barker's recurrence, for n > 12. -/
 theorem recurrence (n : ℕ) (hn : 12 < n) :
@@ -1291,17 +1103,12 @@ theorem gf : mk (fun n => (a n : ℤ)) * (1 - X) ^ 3 = X ^ 3 * (846 + 7394 * X +
     simp only [show 1 ≤ n by omega, show 2 ≤ n by omega, show 3 ≤ n by omega, show n ≠ 3 by omega, show 3 ≤ n by omega, show n - 3 ≠ 0 by omega, show n ≠ 4 by omega, show 4 ≤ n by omega, show n - 4 ≠ 0 by omega, show n ≠ 5 by omega, show 5 ≤ n by omega, show n - 5 ≠ 0 by omega, show n ≠ 6 by omega, show 6 ≤ n by omega, show n - 6 ≠ 0 by omega, show n ≠ 7 by omega, show 7 ≤ n by omega, show n - 7 ≠ 0 by omega, show n ≠ 8 by omega, show 8 ≤ n by omega, show n - 8 ≠ 0 by omega, show n ≠ 9 by omega, show 9 ≤ n by omega, show n - 9 ≠ 0 by omega, show n ≠ 10 by omega, show 10 ≤ n by omega, show n - 10 ≠ 0 by omega, show n ≠ 11 by omega, show 11 ≤ n by omega, show n - 11 ≠ 0 by omega, show n ≠ 12 by omega, show 12 ≤ n by omega, show n - 12 ≠ 0 by omega, coeff_C, if_true, if_false]
     linear_combination hq
 
-/-- Controls: the entry's terms a(1..13). -/
-theorem controls : a 1 = 0 ∧ a 2 = 0 ∧ a 3 = 846 ∧ a 4 = 9932 ∧ a 5 = 47962 ∧ a 6 = 126397 ∧ a 7 = 262409 ∧ a 8 = 452766 ∧ a 9 = 707541 ∧ a 10 = 1017934 ∧ a 11 = 1387600 ∧ a 12 = 1813854 ∧ a 13 = 2296696 := by
-  obtain ⟨v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13⟩ := vals
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> omega
-
 /-- Hardin's quadratic and Barker's conjectures. -/
 theorem conjecture :
     (∀ n : ℕ, 9 < n → (a n : ℤ) = 28294 * n ^ 2 - 224508 * n + 433614) ∧
     PowerSeries.mk (fun n => (a n : ℤ)) * (1 - PowerSeries.X) ^ 3 = PowerSeries.X ^ 3 * (846 + 7394 * PowerSeries.X + 20704 * PowerSeries.X ^ 2 + 11461 * PowerSeries.X ^ 3 + 17172 * PowerSeries.X ^ 4 - 3232 * PowerSeries.X ^ 5 + 10073 * PowerSeries.X ^ 6 - 8800 * PowerSeries.X ^ 7 + 3655 * PowerSeries.X ^ 8 - 2685 * PowerSeries.X ^ 9) ∧
     (∀ n : ℕ, 12 < n → (a n : ℤ) = 3 * a (n - 1) - 3 * a (n - 2) + a (n - 3)) :=
-  ⟨quadratic', gf, recurrence⟩
+  ⟨fun n hn => quadratic n (by omega), gf, recurrence⟩
 
 end OMA.S_oeis_a187861
 

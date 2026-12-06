@@ -275,64 +275,17 @@ theorem stepAux_simulation (haltTarget : Option (Λ ⊕ Λextra))
   | goto f => rfl
   | halt => cases haltTarget <;> rfl
 
-theorem stepAux_preserves_extra_state (haltTarget : Option (Λ ⊕ Λextra))
-    (extraState : τ) (extraTapes : ∀ e, List (Δ e))
-    (q : Stmt Γ Λ σ) (state : σ) (source : ∀ k, List (Γ k)) :
-    (stepAux (statement haltTarget q) (state, extraState)
-      (tapes source extraTapes)).var.2 = extraState := by
-  rw [stepAux_simulation]
-  rfl
-
-theorem stepAux_preserves_extra_tape (haltTarget : Option (Λ ⊕ Λextra))
-    (extraState : τ) (extraTapes : ∀ e, List (Δ e))
-    (q : Stmt Γ Λ σ) (state : σ) (source : ∀ k, List (Γ k)) (e : E) :
-    (stepAux (statement haltTarget q) (state, extraState)
-      (tapes source extraTapes)).stk (.inr e) = extraTapes e := by
-  rw [stepAux_simulation]
-  rfl
-
 def program (haltTarget : Option (Λ ⊕ Λextra)) (source : Λ → Stmt Γ Λ σ)
     (extra : Λextra → Stmt (Alphabet Γ Δ) (Λ ⊕ Λextra) (σ × τ)) :
     Λ ⊕ Λextra → Stmt (Alphabet Γ Δ) (Λ ⊕ Λextra) (σ × τ)
   | .inl l => statement haltTarget (source l)
   | .inr l => extra l
 
-theorem step_running (haltTarget : Option (Λ ⊕ Λextra))
-    (extraState : τ) (extraTapes : ∀ e, List (Δ e))
-    (source : Λ → Stmt Γ Λ σ)
-    (extra : Λextra → Stmt (Alphabet Γ Δ) (Λ ⊕ Λextra) (σ × τ))
-    (l : Λ) (state : σ) (sourceTapes : ∀ k, List (Γ k)) :
-    step (program haltTarget source extra)
-      (configuration haltTarget extraState extraTapes ⟨some l, state, sourceTapes⟩) =
-      some (configuration haltTarget extraState extraTapes
-        (stepAux (source l) state sourceTapes)) := by
-  change some (stepAux (statement haltTarget (source l)) (state, extraState)
-    (tapes sourceTapes extraTapes)) = _
-  rw [stepAux_simulation]
-
-theorem step_simulation (haltTarget : Option (Λ ⊕ Λextra))
-    (extraState : τ) (extraTapes : ∀ e, List (Δ e))
-    (source : Λ → Stmt Γ Λ σ)
-    (extra : Λextra → Stmt (Alphabet Γ Δ) (Λ ⊕ Λextra) (σ × τ))
-    (a b : Cfg Γ Λ σ) (h : step source a = some b) :
-    step (program haltTarget source extra)
-      (configuration haltTarget extraState extraTapes a) =
-      some (configuration haltTarget extraState extraTapes b) := by
-  cases a with
-  | mk l state sourceTapes =>
-    cases l with
-    | none => simp [step] at h
-    | some l =>
-      have hb : stepAux (source l) state sourceTapes = b := Option.some.inj h
-      rw [← hb]
-      exact step_running haltTarget extraState extraTapes source extra l state sourceTapes
-
 end MaxCutGames.Foundations.Complexity.MachineEmbedding
 
 /-!
 Execution transport and polynomial budget arithmetic for genuine TM2 sequential
 composition. These lemmas preserve actual transition witnesses. The four-phase
-lemma requires all phases to be executions of the same combined program; it is
 not a replacement for constructing that program and proving its tape handoffs.
 -/
 
@@ -343,9 +296,6 @@ def advance {σ : Type} (step : σ → Option σ) (state : Option σ) : Option �
 
 @[simp] theorem advance_none {σ : Type} (step : σ → Option σ) :
     advance step none = none := rfl
-
-@[simp] theorem advance_some {σ : Type} (step : σ → Option σ) (state : σ) :
-    advance step (some state) = step state := rfl
 
 @[simp] theorem advance_iterate_none {σ : Type} (step : σ → Option σ) (n : Nat) :
     (advance step)^[n] none = none := by
@@ -391,33 +341,6 @@ def liftExecutionInTime {σ τ : Type} (source : σ → Option σ)
     exact liftSuccessfulTrace source target embed simulation execution.steps start finish sourceTrace
   steps_le_m := execution.steps_le_m
 
-@[simp] theorem liftExecutionInTime_steps {σ τ : Type} (source : σ → Option σ)
-    (target : τ → Option τ) (embed : σ → τ)
-    (simulation : ∀ a b, source a = some b → target (embed a) = some (embed b))
-    {start finish : σ} {budget : Nat}
-    (execution : StateTransition.EvalsToInTime source start (some finish) budget) :
-    (liftExecutionInTime source target embed simulation execution).steps = execution.steps := rfl
-
-/-- The checked disjoint-stack embedding transports a complete successful run
-with no additional transitions, including its final jump to a bridge label. -/
-def embeddedExecution {K E Λ Λextra σ τ : Type} {Γ : K → Type} {Δ : E → Type}
-    [DecidableEq K] [DecidableEq E]
-    (haltTarget : Option (Λ ⊕ Λextra)) (extraState : τ)
-    (extraTapes : ∀ e, List (Δ e))
-    (source : Λ → Turing.TM2.Stmt Γ Λ σ)
-    (extra : Λextra → Turing.TM2.Stmt (MachineEmbedding.Alphabet Γ Δ)
-      (Λ ⊕ Λextra) (σ × τ))
-    {start finish : Turing.TM2.Cfg Γ Λ σ} {budget : Nat}
-    (execution : StateTransition.EvalsToInTime (Turing.TM2.step source)
-      start (some finish) budget) :
-    StateTransition.EvalsToInTime (Turing.TM2.step (MachineEmbedding.program haltTarget source extra))
-      (MachineEmbedding.configuration haltTarget extraState extraTapes start)
-      (some (MachineEmbedding.configuration haltTarget extraState extraTapes finish)) budget :=
-  liftExecutionInTime (Turing.TM2.step source)
-    (Turing.TM2.step (MachineEmbedding.program haltTarget source extra))
-    (MachineEmbedding.configuration haltTarget extraState extraTapes)
-    (MachineEmbedding.step_simulation haltTarget extraState extraTapes source extra) execution
-
 theorem natPolynomial_eval_mono (p : Polynomial Nat) {a b : Nat} (h : a ≤ b) :
     p.eval a ≤ p.eval b := by
   induction p using Polynomial.induction_on' with
@@ -440,33 +363,6 @@ theorem compositionBudget_le (first second intermediate : Polynomial Nat)
   have transferBound := Nat.mul_le_mul_left 2 (Nat.add_le_add_right intermediateBound 1)
   simp only [compositionPolynomial, Polynomial.eval_add, Polynomial.eval_mul,
     Polynomial.eval_C, Polynomial.eval_one, Polynomial.eval_comp]
-  omega
-
-def fourPhaseExecution {σ : Type} (step : σ → Option σ)
-    (start afterFirst afterTransfer₁ afterTransfer₂ : σ) (finish : Option σ)
-    (first second intermediate : Polynomial Nat) (inputLength intermediateLength : Nat)
-    (intermediateBound : intermediateLength ≤ intermediate.eval inputLength)
-    (runFirst : StateTransition.EvalsToInTime step start (some afterFirst) (first.eval inputLength))
-    (transfer₁ : StateTransition.EvalsToInTime step afterFirst (some afterTransfer₁)
-      (intermediateLength + 1))
-    (transfer₂ : StateTransition.EvalsToInTime step afterTransfer₁ (some afterTransfer₂)
-      (intermediateLength + 1))
-    (runSecond : StateTransition.EvalsToInTime step afterTransfer₂ finish
-      (second.eval intermediateLength)) :
-    StateTransition.EvalsToInTime step start finish
-      ((compositionPolynomial first second intermediate).eval inputLength) := by
-  let firstTwo := StateTransition.EvalsToInTime.trans step _ _ start afterFirst
-    (some afterTransfer₁) runFirst transfer₁
-  let firstThree := StateTransition.EvalsToInTime.trans step _ _ start afterTransfer₁
-    (some afterTransfer₂) firstTwo transfer₂
-  let allFour := StateTransition.EvalsToInTime.trans step _ _ start afterTransfer₂
-    finish firstThree runSecond
-  refine {
-    toEvalsTo := allFour.toEvalsTo
-    steps_le_m := Nat.le_trans allFour.steps_le_m ?_
-  }
-  have bounded := compositionBudget_le first second intermediate inputLength intermediateLength
-    intermediateBound
   omega
 
 end MaxCutGames.Foundations.Complexity.MachineComposition
@@ -513,115 +409,8 @@ def machine (f : α → β) (fallback : β) : FinTM2 where
   Γk₀Fin := inferInstanceAs (Fintype α)
   m _ := loop f fallback
 
-def tapeStacks (input : List α) (output : List β) :
-    (side : Bool) → List (alphabet α β side)
-  | false => input
-  | true => output
-
-def running (f : α → β) (fallback : β) (input : List α) (output : List β)
-    (state : Option β) : (machine f fallback).Cfg :=
-  ⟨some (), state, tapeStacks input output⟩
-
-def halted (f : α → β) (fallback : β) (output : List β) : (machine f fallback).Cfg :=
-  ⟨none, none, tapeStacks (α := α) [] output⟩
-
-omit [Fintype α] [Fintype β] in
-private theorem update_input_inline_MachineTransfer (input replacement : List α) (output : List β) :
-    Function.update (tapeStacks input output) false replacement = tapeStacks replacement output := by
-  funext side
-  cases side <;> rfl
-
-omit [Fintype α] [Fintype β] in
-private theorem update_output_inline_MachineTransfer (input : List α) (output replacement : List β) :
-    Function.update (tapeStacks input output) true replacement = tapeStacks input replacement := by
-  funext side
-  cases side <;> rfl
-
-theorem step_empty (f : α → β) (fallback : β) (output : List β) (state : Option β) :
-    (machine f fallback).step (running f fallback [] output state) =
-      some (halted f fallback output) := by
-  change some (TM2.stepAux (loop f fallback) state (tapeStacks (α := α) [] output)) = _
-  simp [loop, TM2.stepAux, tapeStacks, halted, Function.update]
-  rw [update_input_inline_MachineTransfer]
-  rfl
-
-theorem step_cons (f : α → β) (fallback : β) (head : α) (input : List α)
-    (output : List β) (state : Option β) :
-    (machine f fallback).step (running f fallback (head :: input) output state) =
-      some (running f fallback input (f head :: output) (some (f head))) := by
-  change some (TM2.stepAux (loop f fallback) state (tapeStacks (head :: input) output)) = _
-  simp [loop, TM2.stepAux, tapeStacks, running, Function.update]
-  rw [update_input_inline_MachineTransfer, update_output_inline_MachineTransfer]
-  rfl
-
 def next (f : α → β) (fallback : β) (configuration : Option (machine f fallback).Cfg) :
     Option (machine f fallback).Cfg := configuration.bind (machine f fallback).step
-
-/-- Exact actual-machine trace, for any accumulator and internal register. -/
-theorem transfer_steps (f : α → β) (fallback : β) (input : List α) (output : List β)
-    (state : Option β) :
-    (next f fallback)^[input.length + 1] (some (running f fallback input output state)) =
-      some (halted f fallback (input.reverse.map f ++ output)) := by
-  induction input generalizing output state with
-  | nil =>
-    simpa only [List.length_nil, Nat.zero_add, Function.iterate_one, next,
-      Option.bind_some, List.reverse_nil, List.map_nil, List.nil_append]
-      using step_empty f fallback output state
-  | cons head input ih =>
-    rw [List.length_cons, Function.iterate_succ_apply]
-    change (next f fallback)^[input.length + 1]
-      ((machine f fallback).step (running f fallback (head :: input) output state)) = _
-    rw [step_cons, ih]
-    simp only [List.reverse_cons, List.map_append, List.map_singleton,
-      List.append_assoc, List.singleton_append]
-
-theorem initList_eq (f : α → β) (fallback : β) (input : List α) :
-    initList (machine f fallback) input = running f fallback input [] none := by
-  unfold initList running
-  congr 1
-  funext side
-  cases side <;> rfl
-
-theorem haltList_eq (f : α → β) (fallback : β) (output : List β) :
-    haltList (machine f fallback) output = halted f fallback output := by
-  unfold haltList halted
-  congr 1
-  funext side
-  cases side <;> rfl
-
-theorem transfer_init_steps (f : α → β) (fallback : β) (input : List α) :
-    (next f fallback)^[input.length + 1] (some (initList (machine f fallback) input)) =
-      some (haltList (machine f fallback) (input.reverse.map f)) := by
-  erw [initList_eq, haltList_eq]
-  simpa only [List.append_nil] using! transfer_steps f fallback input [] none
-
-def outputsInTime (f : α → β) (fallback : β) (input : List α) :
-    TM2OutputsInTime (machine f fallback) input (some (input.reverse.map f))
-      (input.length + 1) where
-  steps := input.length + 1
-  evals_in_steps := transfer_init_steps f fallback input
-  steps_le_m := Nat.le_refl _
-
-@[simp] theorem outputsInTime_steps (f : α → β) (fallback : β) (input : List α) :
-    (outputsInTime f fallback input).steps = input.length + 1 := rfl
-
-/-- A genuine finite-machine certificate with identity encodings and bound `X+1`. -/
-noncomputable def computableInPolyTime (f : α → β) (fallback : β) :
-    TM2ComputableInPolyTime (id : List α → List α) (id : List β → List β)
-      (fun input => input.reverse.map f) where
-  tm := machine f fallback
-  inputAlphabet := Equiv.refl α
-  outputAlphabet := Equiv.refl β
-  time := Polynomial.X + 1
-  outputsFun input := by
-    change TM2OutputsInTime (machine f fallback) (input.map id)
-      (some ((input.reverse.map f).map id))
-      ((Polynomial.X + 1 : Polynomial Nat).eval input.length)
-    have hi := @List.map_id ((machine f fallback).Γ (machine f fallback).k₀) input
-    have ho := @List.map_id ((machine f fallback).Γ (machine f fallback).k₁) (input.reverse.map f)
-    erw [hi, ho]
-    simpa only [Polynomial.eval_add, Polynomial.eval_X, Polynomial.eval_one]
-      using outputsInTime f fallback input
 
 variable {K Λ σ : Type} {Γ : K → Type} [DecidableEq K]
 
@@ -650,11 +439,6 @@ def tapesAt (src dst : K) (base : (k : K) → List (Γ k))
     (base : (k : K) → List (Γ k)) (input : List (Γ src)) (output : List (Γ dst)) :
     tapesAt src dst base input output dst = output := by
   simp [tapesAt]
-
-theorem tapesAt_other (src dst k : K) (notSrc : k ≠ src) (notDst : k ≠ dst)
-    (base : (k : K) → List (Γ k)) (input : List (Γ src)) (output : List (Γ dst)) :
-    tapesAt src dst base input output k = base k := by
-  simp [tapesAt, notSrc, notDst]
 
 @[simp] theorem tapesAt_self (src dst : K) (base : (k : K) → List (Γ k)) :
     tapesAt src dst base (base src) (base dst) = base := by
@@ -844,22 +628,6 @@ theorem stepAux_simulation (labels : Λ → Λ') (states : σ ≃ σ')
 def program (labels : Λ ≃ Λ') (states : σ ≃ σ') (source : Λ → Stmt Γ Λ σ) :
     Λ' → Stmt Γ Λ' σ' := fun l => statement labels states (source (labels.symm l))
 
-/-- The renamed program is conjugate to the original transition function,
-including the halted configuration. -/
-theorem step_simulation (labels : Λ ≃ Λ') (states : σ ≃ σ')
-    (source : Λ → Stmt Γ Λ σ) (c : Cfg Γ Λ σ) :
-    step (program labels states source) (configuration labels states c) =
-      (step source c).map (configuration labels states) := by
-  cases c with
-  | mk l state tapes =>
-    cases l with
-    | none => rfl
-    | some l =>
-      change some (stepAux (statement labels states (source (labels.symm (labels l))))
-        (states state) tapes) = _
-      rw [Equiv.symm_apply_apply, stepAux_simulation]
-      rfl
-
 end MaxCutGames.Foundations.Complexity.MachineControl
 
 /-! Static exchange of the first two groups of stacks. Symbol types and stack
@@ -888,11 +656,6 @@ def tapes (source : ∀ k, List (Alphabet ΓA ΓB ΓC k)) :
     tapes source (.inl b) = source (.inr (.inl b)) := rfl
 @[simp] theorem tapes_third (source : ∀ k, List (Alphabet ΓA ΓB ΓC k)) (c : C) :
     tapes source (.inr (.inr c)) = source (.inr (.inr c)) := rfl
-
-theorem tapes_involutive (source : ∀ k, List (Alphabet ΓA ΓB ΓC k)) :
-    tapes (tapes source) = source := by
-  funext k
-  rcases k with a | b | c <;> rfl
 
 def configuration (c : Cfg (Alphabet ΓA ΓB ΓC) Λ σ) :
     Cfg (Alphabet ΓB ΓA ΓC) Λ σ where
@@ -1003,18 +766,6 @@ theorem stepAux_simulation (q : Stmt (Alphabet ΓA ΓB ΓC) Λ σ)
 
 def program (source : Λ → Stmt (Alphabet ΓA ΓB ΓC) Λ σ) :
     Λ → Stmt (Alphabet ΓB ΓA ΓC) Λ σ := fun l => statement (source l)
-
-theorem step_simulation (source : Λ → Stmt (Alphabet ΓA ΓB ΓC) Λ σ)
-    (c : Cfg (Alphabet ΓA ΓB ΓC) Λ σ) :
-    step (program source) (configuration c) = (step source c).map configuration := by
-  cases c with
-  | mk l state sourceTapes =>
-    cases l with
-    | none => rfl
-    | some l =>
-      change some (stepAux (statement (source l)) state (tapes sourceTapes)) = _
-      rw [stepAux_simulation]
-      rfl
 
 end MaxCutGames.Foundations.Complexity.MachineStackSwap
 end OAI
@@ -1411,7 +1162,6 @@ end MaxCutGames.Foundations.Complexity.MachineSequential
 end OAI
 
 end
-
 
 theorem OMA.solution : OMA.R_oeis_a203914_R1_H1_R1_H1_R1.H3 := by
   rintro Y enc f g ⟨hf⟩ ⟨hg⟩

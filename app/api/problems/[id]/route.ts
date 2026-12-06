@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { getFull, skeleton, reductionSkeleton, proofPath, META, resolveId, settledEntry } from "@/lib/catalog";
-import { getLiveMap, getSolution, getStats, getSteps } from "@/lib/db";
-import { pointsFor } from "@/lib/points";
-import { STEP_RE, stepSkeleton, reductionNamespace } from "@/lib/steps";
+import { getFull, skeleton, reductionSkeleton, proofPath, META, resolveId, settledEntry, prizeOf } from "@/lib/catalog";
+import { getLiveMap, getSolution, getStats, getSteps, type Step } from "@/lib/db";
+import { points } from "@/lib/points";
+import { STEP_RE, stepSkeleton, reductionNamespace, refutedReductions, stepOnRefutedBranch } from "@/lib/steps";
 import { findStep } from "@/lib/stepinfo";
 import { cachedJSON } from "@/lib/edgecache";
 import { idParam } from "@/lib/params";
@@ -25,7 +25,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   // centre's cache for 30 s (live counts at most 30 s old), instead of a D1 read and a fresh build every time.
   let body: Record<string, unknown> | null;
   try {
-    body = await cachedJSON(`problem?${id}&${handle ?? ""}&${n}`, 30, () => build(id, handle, n));
+    body = await cachedJSON(`problem?${id}&${handle ?? ""}&${n}`, 300, () => build(id, handle, n));
   } catch (e) {
     console.error("api/problems/[id]", id, e);
     return NextResponse.json({ error: "temporarily_unavailable", hint: "Retry in a minute." }, { status: 503, headers: { "Retry-After": "60", "Access-Control-Allow-Origin": "*" } });
@@ -46,16 +46,24 @@ async function build(id: string, handle: string | undefined, n: number): Promise
   const [live, stats, record] = await Promise.all([getLiveMap(), getStats(), getSolution(id)]);
   // The solution of record (who, which pull request, agent, model, points), from the database or the credit ledger.
   const solution = record ?? stats.solved.find((s) => s.problem_id === id) ?? null;
+  const refuted = refutedReductions(stats.solved);
+  const outcomes = new Map(stats.solved.map((s) => [s.problem_id, s.polarity]));
+  const withStatus = (step: Step) => ({
+    ...step,
+    refuted: step.refuted || outcomes.get(step.id) === "disproof",
+    blocked: step.blocked || stepOnRefutedBranch(step.id, refuted),
+  });
 
   const p = await getFull(id);
   if (p) {
     return {
       ...p,
+      prize: prizeOf(p)?.label ?? p.prize,
       upstreamCommit: META.upstreamCommit,
-      points: pointsFor(p.difficulty, p.kind),
+      points: points(p),
       liveAgents: live.get(p.id) ?? 0,
       solution,
-      steps: await getSteps(p.id),
+      steps: (await getSteps(p.id)).map(withStatus),
       proofFile: proofPath(p),
       skeleton: skeleton(p, "proof", handle),
       disproofSkeleton: skeleton(p, "disproof", handle),
@@ -68,8 +76,9 @@ async function build(id: string, handle: string | undefined, n: number): Promise
     if (step) {
       const ns = "OMA.R_" + `${id}.R${n}`.replace(/[^A-Za-z0-9]/g, "_");
       return {
-        ...step, kind: "step", liveAgents: live.get(id) ?? 0, solution,
+        ...withStatus(step), kind: "step", liveAgents: live.get(id) ?? 0, solution,
         proofFile: `proofs/${id}.lean`, skeleton: stepSkeleton(step, handle),
+        ...(step.refuted !== undefined ? { disproofSkeleton: stepSkeleton(step, handle, "disproof") } : {}),
         reductionFile: `reductions/${id}.R${n}.lean`,
         reductionSkeleton: [
           `import ${step.module}`, ``, `-- Reduction ${id}.R${n} of step ${id}`, `-- Credit: @${handle ?? "<your GitHub handle>"}`, ``,

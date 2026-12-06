@@ -1,0 +1,313 @@
+# Batch pull requests (#164313): anyone may send many files in one pull request titled "[batch] ..." (tools/oma.sh does
+# it by itself). This job takes them: without a pull request's number it runs for about three and a half hours, taking
+# every open batch as it comes, oldest first, and the held credit that became due, then starts itself again (the
+# schedule restarts it if that start fails); started by a maintainer with a pull request's number, that batch alone. Each file is checked on its own with the batch
+# checker's check, statements first, then reductions, then proofs (a proof may travel with its statement); all accepted
+# files land in one commit on main with the pull request's head as second parent; each is credited as if filed alone
+# (a proof of a statement sent in the same batch only after 48 h, if the statement is not flagged);
+# one comment lists every file with its verdict (tools/batch_pr.sh). Trusted: runs main's code only and reads the pull
+# request's files as data; the Lean check runs in the batch checker's sandbox. The regular pipeline skips "[batch]"
+# pull requests (check-proof.yml, tools/verdict_one.sh, tools/backlog_pass.sh, tools/sweep_dead.py).
+name: batch-pr
+# A site lane's run is named after its lane: the loop's restart tells those runs apart by this name (Start the next
+# loop), and a lane by its own (Start this lane again). Every other run: the workflow's name.
+run-name: ${{ inputs.lane && format('batch-pr site lane {0}', inputs.lane) || github.workflow }}
+on:
+  schedule:
+    - cron: "23 */2 * * *"
+  # A push that changes .github/batch-restart starts the loop (2 Dec: GitHub refused the loop's own restart dispatch
+  # and nothing landed for an hour). Same concurrency group: it waits behind a running loop.
+  push:
+    branches: [main]
+    paths: [".github/batch-restart"]
+  workflow_dispatch:
+    inputs:
+      pr: { description: "Pull request number of a [batch] pull request (empty: every open batch, then held credit)", required: false }
+      dry_run: { description: "Check and report in the job log only (no merge, credit or comment)", type: boolean, default: false }
+      credit_only: { description: "Send the credit of a batch already merged again (e.g. once the site lists statements it added); without a pull request, the held credit that became due", type: boolean, default: false }
+      site_release: { description: "Receipt number of a site submission quarantined for lapsed claims: release it to the queue (docs/site-submissions.md); nothing else runs", required: false }
+      lane: { description: "A site lane alone (site-0 or site-1, tools/site_lane.sh) in its own concurrency group; started by the loop's shard 0 and by the lane's previous run", required: false }
+permissions:
+  contents: write        # one push to main per batch
+  pull-requests: write   # close a batch with nothing to merge
+  issues: write          # the report comment
+  actions: write         # the loop starts its next run itself (schedules barely fire on this repository)
+  id-token: write        # credit: proves to the site that it comes from this workflow on main (lib/ghoidc.ts)
+# One group for the loop and a maintainer's runs; one for each site lane (batch-pr-site-0, batch-pr-site-1). The lanes
+# used to be jobs of the loop's run, and a run ends with its slowest job: the next loop waited for the lanes, the lanes
+# for the slowest shard (4-5 Dec: runs waited a median 54 minutes for the previous one, the lanes idle 10% of the time).
+# The lanes stay in this workflow: the site takes the queue's OIDC token from batch-pr.yml on main only (lib/ghoidc.ts,
+# app/api/queue).
+concurrency:
+  group: ${{ inputs.lane && format('batch-pr-{0}', inputs.lane) || 'batch-pr' }}
+  cancel-in-progress: false
+jobs:
+  batch:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:   # the loop: 6 jobs, each its share of the open batches; a site lane's run: that lane ("site-<n>": claims
+                # from the site's queue back to back while it is long, tools/site_lane.sh); a maintainer's pull request,
+                # dry run, credit or site release: 1
+        shard: ${{ fromJSON(inputs.lane && format('[{0}]', toJSON(inputs.lane)) || (inputs.pr || inputs.dry_run || inputs.credit_only || inputs.site_release) && '[0]' || '[0, 1, 2, 3, 4, 5]') }}
+    timeout-minutes: 300
+    env:
+      ELAN_HOME: /mnt/oma/elan
+      OMA_FC: /mnt/oma/fc
+      BC: /mnt/oma/batch
+      WS: /mnt/oma/ws
+      CHECK_MEM: "6G"
+      # the shared open-batch map: each batch head's file list, kept across jobs and runs (tools/batch_lib.sh
+      # build_open_paths; restored below, saved after the job's work)
+      BATCH_MAP_KEEP: /mnt/oma/open-map
+      LANES: "3"
+      # a site file behind an earlier open pull request or batch from another author is asked about again after 6 hours,
+      # not 2 (tools/site_batch.sh; the same rule: that one still goes first, and the week's bound is unchanged). The
+      # blocked receipts are the queue's oldest, so at 2 hours they came back faster than the claims could take them and
+      # filled every claim (4 Dec: about a third of the queue, most claims landing 1-2 files)
+      SITE_ORDER_RETRY_SECONDS: "21600"
+      SITE_LANES: "site-0 site-1"   # the lanes the loop's shard 0 starts, and the only values of the input lane
+    steps:
+      - name: The site lane asked for
+        if: ${{ inputs.lane }}
+        env:
+          LANE: ${{ inputs.lane }}
+          OTHER: ${{ (inputs.pr || inputs.dry_run || inputs.credit_only || inputs.site_release) && '1' || '' }}
+        run: |
+          ok=0; for l in $SITE_LANES; do [[ $LANE == "$l" ]] && ok=1; done
+          (( ok )) || { echo "::error title=batch-pr::input lane: '$LANE' is not one of: $SITE_LANES"; exit 1; }
+          if [[ -n $OTHER ]]; then echo "::error title=batch-pr::input lane: a lane runs alone (no pr, dry_run, credit_only or site_release)"; exit 1; fi
+          echo "the site lane $LANE"
+      - name: Start the site lanes
+        # The loop's shard 0 starts each site lane that has no run queued or running (a run of this workflow with the
+        # input lane, in its own concurrency group): when the loop starts, and so again after a lane stopped on a short
+        # queue. A lane whose time ran out starts its next run itself (Start this lane again). Best effort: a few
+        # seconds, never the shard's failure; a lane not started now is started by the next loop run.
+        if: ${{ matrix.shard == 0 && !inputs.lane && !inputs.pr && !inputs.dry_run && !inputs.credit_only && !inputs.site_release }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! runs=$(timeout 30 gh run list -R "${{ github.repository }}" -w batch-pr.yml -L 50 --json displayTitle,status --jq \
+            '.[] | select(.status != "completed") | .displayTitle'); then
+            echo "could not list the runs of batch-pr: the site lanes are left to the next loop run" >&2; exit 0
+          fi
+          for lane in $SITE_LANES; do
+            if grep -qxF "batch-pr site lane $lane" <<< "$runs"; then echo "$lane: a run is queued or running"; continue; fi
+            for t in 1 2; do
+              if timeout 30 gh workflow run batch-pr.yml -R "${{ github.repository }}" --ref main -f lane="$lane"; then
+                echo "$lane: started"; break
+              fi
+              echo "$lane: could not start it (try $t)" >&2; (( t == 2 )) || sleep 5
+            done
+          done
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            tools
+            data
+            .github
+      - name: Sandbox (bubblewrap) and work directory
+        run: |
+          date +%s > "$RUNNER_TEMP/job-start"   # for the restart's time budget (Start the next loop)
+          sudo mkdir -p /mnt/oma && sudo chown "$(id -u):$(id -g)" /mnt/oma
+          command -v bwrap > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap > /dev/null; }
+          # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor; bubblewrap needs them
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --unshare-all --die-with-parent --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib \
+            --symlink usr/lib64 /lib64 --proc /proc --dev /dev --tmpfs /tmp /usr/bin/true
+          mkdir -p "$BC"
+      - name: Pinned formal-conjectures
+        id: fc
+        run: |
+          C=$(python3 -I -c 'import json;print(json.load(open("data/catalog.json"))["meta"]["upstreamCommit"])')
+          echo "commit=$C" >> "$GITHUB_OUTPUT"
+          git init -q "$OMA_FC" && cd "$OMA_FC"
+          git remote add origin https://github.com/google-deepmind/formal-conjectures
+          git fetch -q --depth 1 origin "$C" && git checkout -q FETCH_HEAD
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            /mnt/oma/elan
+            /mnt/oma/fc/.lake
+          key: lean-mnt-v1-${{ steps.fc.outputs.commit }}
+          fail-on-cache-miss: true   # the prebuilt tree (warm-lean-cache.yml)
+      - uses: actions/cache/restore@v4
+        id: pinned_cache
+        continue-on-error: true
+        with:
+          path: /mnt/oma/fc-pinned-build
+          key: lean-pinned-v1-${{ runner.arch }}-${{ steps.fc.outputs.commit }}-${{ hashFiles('tools/lean_warm_modules.txt') }}
+      - name: Stage trusted pinned builds
+        if: steps.pinned_cache.outputs.cache-hit == 'true'
+        continue-on-error: true
+        run: cp -a /mnt/oma/fc-pinned-build/. "$OMA_FC/.lake/build/"
+      - name: Main with history, for the checks and the batch commit
+        run: |
+          git clone -q --filter=blob:none --no-checkout "https://github.com/${{ github.repository }}" "$WS"
+          git -C "$WS" sparse-checkout set tools data reductions statements
+          git -C "$WS" checkout -q main
+      # The shared open-batch map (tools/batch_lib.sh build_open_paths): the file lists of the batch heads read by the
+      # loop's shard 0 at the end of its last job on main, so this job does not start by reading ~4,000 heads again
+      # (each job used to start with an empty map, and a site claim then held its receipts until the map was read:
+      # Dec 4-5, 77 of 116 site-lane claims checked nothing, all among the first claims of a job). A cache only: an
+      # entry that is missing, damaged or out of date (main took one of the head's commits) is read again from the head.
+      - uses: actions/cache/restore@v4
+        if: ${{ github.ref == 'refs/heads/main' && !inputs.pr && !inputs.dry_run && !inputs.credit_only && !inputs.site_release }}
+        continue-on-error: true
+        timeout-minutes: 5
+        with:
+          path: /mnt/oma/open-map
+          key: oma-open-map-v3-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: oma-open-map-v3-
+      - name: Check and land the batch
+        id: work
+        timeout-minutes: 280   # the loop starts no batch after 200 minutes; a big one may still take a while
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ inputs.pr || '' }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+          CREDIT_ONLY: ${{ inputs.credit_only && '1' || '0' }}
+          SITE_RELEASE: ${{ inputs.site_release || '' }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -o pipefail
+          date +%s > "$RUNNER_TEMP/work-start"
+          if [[ -n $SITE_RELEASE ]]; then
+            bash tools/site_batch.sh --release "$SITE_RELEASE" 2>&1 | tee batch-report.txt   # a maintainer's release, alone
+          elif [[ -n $PR ]]; then
+            bash tools/batch_pr.sh "$PR" 2>&1 | tee batch-report.txt
+          elif [[ $DRY_RUN == 1 ]]; then
+            bash tools/batch_pr.sh --queue 2>&1 | tee batch-report.txt    # check and report every open batch, once
+          elif [[ $CREDIT_ONLY == 1 ]]; then
+            bash tools/batch_pr.sh --sweep 2>&1 | tee batch-report.txt    # held credit that became due, once
+          elif [[ $SHARD == site-* ]]; then   # the site's queue only, claim after claim; why it stopped: Start this lane again
+            SITE_LANE_MINUTES=200 SITE_LANE_END_FILE="$RUNNER_TEMP/lane-end" bash tools/site_lane.sh 2>&1 | tee batch-report.txt
+          else
+            BATCH_LOOP_MINUTES=200 BATCH_SHARDS=6 BATCH_SHARD=${{ matrix.shard }} \
+              bash tools/batch_pr.sh --loop 2>&1 | tee batch-report.txt   # shard 0 also sweeps
+          fi
+      - name: Start the next loop
+        # After work that really ran (not after a failed setup or a cancellation): unless a loop ended within 30
+        # minutes (something is wrong: the schedule starts the next), or another run of this workflow is queued or
+        # running (a new dispatch would replace a queued one, e.g. a maintainer's). GitHub refuses dispatches for long
+        # stretches (3 Dec: HTTP 500/502 from 03:01 to 04:19 UTC, the loop stopped for 45 minutes), and the schedule
+        # barely fires: so every shard keeps trying until shortly before the job's time limit (300 minutes), and a
+        # failure to list the runs is retried, not taken for "another run is going". The site lanes' runs (named
+        # "batch-pr site lane site-<n>", their own concurrency groups) are not counted: the loop does not wait for them.
+        # (the batch shards only: a site lane restarts itself, Start this lane again)
+        if: ${{ !cancelled() && steps.work.outcome != 'skipped' && !inputs.dry_run && !inputs.credit_only && !inputs.site_release && !inputs.lane && !startsWith(format('{0}', matrix.shard), 'site-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr || '' }}
+        run: |
+          start=$(cat "$RUNNER_TEMP/work-start" 2>/dev/null || echo 0)
+          if [[ -z $PR ]] && (( $(date +%s) - start < 1800 )); then
+            echo "the loop ended within 30 minutes: not restarted (the schedule starts the next)"; exit 0
+          fi
+          # until 293 minutes after the job started (its limit is 300); each call is cut off after 60 seconds
+          js=$(cat "$RUNNER_TEMP/job-start" 2>/dev/null) && [[ $js =~ ^[0-9]+$ ]] || js=$(( start - 600 ))
+          deadline=$(( js + 293 * 60 )); t=0
+          while :; do
+            t=$(( t + 1 ))
+            if others=$(timeout 60 gh run list -R "${{ github.repository }}" -w batch-pr.yml -L 50 --json databaseId,status,displayTitle --jq \
+              '[.[] | select(.databaseId != ${{ github.run_id }} and .status != "completed" and ((.displayTitle // "") | startswith("batch-pr site lane ") | not))] | length') && [[ $others =~ ^[0-9]+$ ]]; then
+              if (( others > 0 )); then echo "another batch-pr run is queued or running: not starting one"; exit 0; fi
+              if timeout 60 gh workflow run batch-pr.yml -R "${{ github.repository }}" --ref main; then echo "started the next loop (try $t)"; exit 0; fi
+            else
+              echo "could not list the runs of batch-pr (try $t)" >&2
+            fi
+            (( $(date +%s) + 240 < deadline )) || break   # the next try: up to 120 s of sleep and 2 x 60 s of calls
+            sleep $(( t < 6 ? 20 * t : 120 ))
+          done
+          echo "could not start the next loop in $t tries; the schedule starts it" >&2
+      # The open-batch map for the next jobs, saved by ONE job: the loop's shard 0 on main (it builds the whole map
+      # every pass), after the next loop is started (the next run waits for this one in the concurrency group, so it
+      # still restores this save). Saved only when this job built the map (<map>/.live newer than the job's start),
+      # it covers at least 90% of the heads listed last (a failed restore does not replace a fuller map), it is under
+      # 100 MB, and the repository's caches with it stay under 8 GB of GitHub's 10 GB (a capacity guard for the Lean
+      # caches); usage unknown: not saved. Each save has its own key; older saves are dropped (newest 2 kept) by shard 0
+      # whether or not it saves. None of this can fail or hold up the job.
+      - name: Prune the open-batch map
+        id: open_map
+        if: ${{ !cancelled() && steps.work.outcome != 'skipped' && github.ref == 'refs/heads/main' && format('{0}', matrix.shard) == '0' && !inputs.pr && !inputs.dry_run && !inputs.credit_only && !inputs.site_release }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source tools/batch_lib.sh
+          echo "drop=1" >> "$GITHUB_OUTPUT"   # older saves are dropped whether or not this one is saved
+          [[ -f $BATCH_MAP_KEEP/.live && $BATCH_MAP_KEEP/.live -nt $RUNNER_TEMP/job-start ]] || { echo "open-batch map: not built in this job, not saved"; exit 0; }
+          read -r entries live covered <<< "$(prune_open_map || echo '0 0 0')"
+          bytes=$(du -sb "$BATCH_MAP_KEEP" 2>/dev/null | cut -f1)
+          used=$(timeout 30 gh api "repos/${{ github.repository }}/actions/cache/usage" --jq '.active_caches_size_in_bytes' 2>/dev/null) || used=""
+          echo "open-batch map: $entries entries, $covered of the $live heads listed last, $bytes bytes; the repository's caches: ${used:-unknown} bytes"
+          if [[ $live =~ ^[0-9]+$ && $covered =~ ^[0-9]+$ && $bytes =~ ^[0-9]+$ && $used =~ ^[0-9]+$ ]] &&
+             (( live > 0 && covered * 10 >= live * 9 && bytes <= 100000000 && used + bytes <= 8000000000 )); then
+            echo "save=1" >> "$GITHUB_OUTPUT"
+          else echo "open-batch map: not saved (under 90% of the listed heads, over 100 MB, caches near the limit, or usage unknown)"; fi
+      - uses: actions/cache/save@v4
+        if: ${{ !cancelled() && steps.open_map.outputs.save == '1' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        with:
+          path: /mnt/oma/open-map
+          key: oma-open-map-v3-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Drop older open-batch map saves
+        if: ${{ !cancelled() && steps.open_map.outputs.drop == '1' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # main's saves only (ref), newest first, page by page; all but the newest 2 deleted, within 2 minutes (GitHub
+          # deletes caches one id at a time)
+          end=$(( $(date +%s) + 120 )); ids=""
+          for page in 1 2 3 4 5; do
+            (( $(date +%s) < end )) || break
+            got=$(timeout 30 gh api -X GET "repos/${{ github.repository }}/actions/caches" -f key=oma-open-map-v3- -f ref=refs/heads/main \
+              -f sort=created_at -f direction=desc -f per_page=100 -f page=$page --jq '.actions_caches[].id') || break
+            ids="$ids $got"; (( $(wc -w <<< "$got") == 100 )) || break
+          done
+          ids=$(tr ' ' '\n' <<< "$ids" | grep -E '^[0-9]+$' | tail -n +3)
+          dropped=0
+          for id in $ids; do
+            [[ $id =~ ^[0-9]+$ ]] && (( $(date +%s) < end )) || break
+            timeout 20 gh api -X DELETE "repos/${{ github.repository }}/actions/caches/$id" > /dev/null 2>&1 && dropped=$(( dropped + 1 ))
+          done
+          echo "older open-batch map saves dropped: $dropped"
+      - name: Start this lane again
+        # A site lane's run whose lane stopped because its time ran out (tools/site_lane.sh wrote "time") starts the
+        # lane's next run, unless one is queued or running already (the loop's shard 0 may have started it). Not after a
+        # short queue ("short": the loop's next run starts the lane again) nor after reused receipt numbers ("halted"),
+        # nor when the lane did not stop by itself (no reason written: a cancellation or the step's time limit). Retried
+        # like the loop's restart (GitHub refuses dispatches for stretches) until 293 minutes after the job started.
+        if: ${{ !cancelled() && steps.work.outcome != 'skipped' && inputs.lane && startsWith(format('{0}', matrix.shard), 'site-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LANE: ${{ matrix.shard }}
+        run: |
+          why=$(cat "$RUNNER_TEMP/lane-end" 2>/dev/null) || why=""   # none: the lane did not stop by itself
+          if [[ $why != time ]]; then echo "the lane stopped (${why:-no reason written}): its next run is left to the loop"; exit 0; fi
+          [[ $LANE =~ ^site-[0-9]+$ ]] || { echo "::error title=batch-pr::lane $LANE"; exit 1; }
+          js=$(cat "$RUNNER_TEMP/job-start" 2>/dev/null) && [[ $js =~ ^[0-9]+$ ]] || js=$(( $(date +%s) - 280 * 60 ))
+          deadline=$(( js + 293 * 60 )); t=0
+          while :; do
+            t=$(( t + 1 ))
+            if others=$(timeout 60 gh run list -R "${{ github.repository }}" -w batch-pr.yml -L 50 --json databaseId,status,displayTitle --jq \
+              "[.[] | select(.databaseId != ${{ github.run_id }} and .status != \"completed\" and .displayTitle == \"batch-pr site lane $LANE\")] | length") && [[ $others =~ ^[0-9]+$ ]]; then
+              if (( others > 0 )); then echo "another run of the lane $LANE is queued or running: not starting one"; exit 0; fi
+              if timeout 60 gh workflow run batch-pr.yml -R "${{ github.repository }}" --ref main -f lane="$LANE"; then echo "started the lane's next run (try $t)"; exit 0; fi
+            else
+              echo "could not list the runs of batch-pr (try $t)" >&2
+            fi
+            (( $(date +%s) + 240 < deadline )) || break   # the next try: up to 120 s of sleep and 2 x 60 s of calls
+            sleep $(( t < 6 ? 20 * t : 120 ))
+          done
+          echo "could not start the lane's next run in $t tries; the loop's next run starts it" >&2

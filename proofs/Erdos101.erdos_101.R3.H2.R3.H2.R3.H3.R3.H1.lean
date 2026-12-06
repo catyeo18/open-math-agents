@@ -1,328 +1,270 @@
 import OMAReductions.R_Erdos101_erdos_101_R3_H2_R3_H2_R3_H3_R3
 import Mathlib
 
--- Step Erdos101.erdos_101.R3.H2.R3.H2.R3.H3.R3.H1: simultaneous radial thinning.
--- For one root v, the lines through v cut T \ R into classes of at most three points (a fourth point
--- would give five collinear points of T), and the four points of each marked line lie in four distinct
--- classes (v is off that line). Choosing one point per class, one class at a time, keeps a weighted
--- count of the surviving marked lines from decreasing: a line meeting the current class survives for
--- exactly one of the at most three choices and its weight triples. This keeps a 1/81 share of the
--- marked lines per root; the roots are handled one after another on the surviving set.
 
-namespace OMAStepE101Thinning
 
+/-! A simultaneous transversal for any finite set of centers. The weighted greedy argument keeps a (2r+1)^(-4) share of the full four-point supports. -/
+
+
+
+namespace SharpThin
 open Finset
+open scoped Classical BigOperators
 
-section Greedy
+variable {α γ : Type*} [DecidableEq α]
 
-variable {α β ι : Type*} [DecidableEq α] [DecidableEq β]
+/-- The average weighted contribution of one mark cannot decrease after one
+vertex is accepted and its closed neighborhood is removed. -/
+lemma mark_average (V S : Finset α) (N : α → Finset α) (k d : ℕ)
+    (hS : S ⊆ V) (hk : S.card ≤ k) (hdeg : ∀ x ∈ V, (N x).card ≤ d)
+    (hsym : ∀ x ∈ V, ∀ y ∈ V, y ∈ N x → x ∈ N y)
+    (hind : ∀ x ∈ S, Disjoint S (N x)) :
+    V.card * (d+1)^(k-S.card) ≤ ∑ v ∈ V,
+      if Disjoint S (N v) then (d+1)^(k-(S.erase v).card) else 0 := by
+  classical
+  let G := V.filter (fun x => Disjoint S (N x))
+  have hSG : S ⊆ G := fun x hx => mem_filter.mpr ⟨hS hx,hind x hx⟩
+  have hbad : V \ G ⊆ S.biUnion N := by
+    intro v hv
+    obtain ⟨hvV,hvG⟩ := mem_sdiff.mp hv
+    have hno : ¬Disjoint S (N v) := fun hd => hvG (mem_filter.mpr ⟨hvV,hd⟩)
+    obtain ⟨s,hs,hsN⟩ := not_disjoint_iff.mp hno
+    exact mem_biUnion.mpr ⟨s,hs,hsym v hvV s (hS hs) hsN⟩
+  have hmiss : (V \ G).card ≤ S.card*d := calc
+    _ ≤ ∑ s ∈ S, (N s).card := (card_le_card hbad).trans card_biUnion_le
+    _ ≤ ∑ _ ∈ S,d := sum_le_sum (fun s hs => hdeg s (hS hs))
+    _ = _ := by simp
+  let w := (d+1)^(k-S.card)
+  have hmass : V.card ≤ (G \ S).card + S.card*(d+1) := by
+    have h₁ := card_sdiff_add_card_eq_card (show G ⊆ V from filter_subset _ _)
+    have h₂ := card_sdiff_add_card_eq_card hSG
+    nlinarith only [h₁,h₂,hmiss]
+  have hkeep (s) (hs : s ∈ S) : (d+1)^(k-(S.erase s).card) = (d+1)*w := by
+    rw [card_erase_of_mem hs]
+    have hspos := card_pos.mpr ⟨s,hs⟩
+    rw [show k-(S.card-1) = (k-S.card)+1 by omega,pow_succ']
+  rw [← sum_filter]
+  change V.card*w ≤ ∑ v ∈ G, (d+1)^(k-(S.erase v).card)
+  rw [← sum_sdiff hSG]
+  have haway : ∀ v ∈ G \ S, (d+1)^(k-(S.erase v).card)=w := by
+    intro v hv
+    rw [erase_eq_of_notMem (mem_sdiff.mp hv).2]
+  rw [sum_const_nat haway, sum_const_nat hkeep]
+  simpa only [Nat.add_mul, mul_assoc] using Nat.mul_le_mul_right w hmass
 
-theorem greedy (cls : α → β) (S : ι → Finset α) (D : Finset ι)
-    (hD : ∀ e ∈ D, (S e).card ≤ 4 ∧ Set.InjOn cls ↑(S e)) (B : Finset β) :
-    ∀ Y : Finset α,
-      (∀ x ∈ Y, cls x ∈ B → (Y.filter (fun y => cls y = cls x)).card ≤ 3) →
-      Set.InjOn cls ↑(Y.filter (fun y => cls y ∉ B)) →
-      ∃ Y' ⊆ Y, Set.InjOn cls ↑Y' ∧
-        ∑ e ∈ D.filter (fun e => S e ⊆ Y), 3 ^ (4 - ((S e).filter (fun y => cls y ∈ B)).card) ≤
-          81 * (D.filter (fun e => S e ⊆ Y')).card := by
-  induction B using Finset.induction_on with
-  | empty =>
-    intro Y _ hinj
-    refine ⟨Y, Finset.Subset.refl Y, ?_, ?_⟩
-    · have hY : Y.filter (fun y => cls y ∉ (∅ : Finset β)) = Y :=
-        Finset.filter_true_of_mem (fun y _ => Finset.notMem_empty _)
-      rwa [hY] at hinj
-    · have h0 : ∀ e ∈ D.filter (fun e => S e ⊆ Y),
-          3 ^ (4 - ((S e).filter (fun y => cls y ∈ (∅ : Finset β))).card) = 81 := by
-        intro e _
-        rw [Finset.filter_false_of_mem (fun y _ => Finset.notMem_empty _)]
-        simp
-      rw [Finset.sum_congr rfl h0, Finset.sum_const, smul_eq_mul, mul_comm]
-  | insert b B hb ih =>
-    intro Y hfib hinj
-    by_cases hF : ∃ y ∈ Y, cls y = b
-    · obtain ⟨y₀, hy₀Y, hy₀b⟩ := hF
-      have hFne : (Y.filter (fun y => cls y = b)).Nonempty :=
-        ⟨y₀, Finset.mem_filter.mpr ⟨hy₀Y, hy₀b⟩⟩
-      have hFcard : (Y.filter (fun y => cls y = b)).card ≤ 3 := by
-        have h := hfib y₀ hy₀Y (by rw [hy₀b]; exact Finset.mem_insert_self b B)
-        rwa [hy₀b] at h
-      have hstep : ∀ x ∈ Y.filter (fun y => cls y = b),
-          ∃ Y' ⊆ Y.filter (fun y => cls y ≠ b ∨ y = x), Set.InjOn cls ↑Y' ∧
-            ∑ e ∈ D.filter (fun e => S e ⊆ Y.filter (fun y => cls y ≠ b ∨ y = x)),
-              3 ^ (4 - ((S e).filter (fun y => cls y ∈ B)).card) ≤
-            81 * (D.filter (fun e => S e ⊆ Y')).card := by
-        intro x hx
-        apply ih
-        · intro z hz hzB
-          have hzY : z ∈ Y := (Finset.mem_filter.mp hz).1
-          refine le_trans (Finset.card_le_card ?_) (hfib z hzY (Finset.mem_insert_of_mem hzB))
-          intro w hw
-          have hw' := Finset.mem_filter.mp hw
-          exact Finset.mem_filter.mpr ⟨(Finset.mem_filter.mp hw'.1).1, hw'.2⟩
-        · intro z₁ hz₁ z₂ hz₂ heq
-          have h₁ := Finset.mem_filter.mp (Finset.mem_coe.mp hz₁)
-          have h₂ := Finset.mem_filter.mp (Finset.mem_coe.mp hz₂)
-          have h₁' := Finset.mem_filter.mp h₁.1
-          have h₂' := Finset.mem_filter.mp h₂.1
-          by_cases hcb : cls z₁ = b
-          · have hcb2 : cls z₂ = b := heq.symm.trans hcb
-            rcases h₁'.2 with h | h
-            · exact absurd hcb h
-            rcases h₂'.2 with h' | h'
-            · exact absurd hcb2 h'
-            exact h.trans h'.symm
-          · have hcb2 : cls z₂ ≠ b := fun h => hcb (heq.trans h)
-            refine hinj (Finset.mem_coe.mpr (Finset.mem_filter.mpr ⟨h₁'.1, ?_⟩))
-              (Finset.mem_coe.mpr (Finset.mem_filter.mpr ⟨h₂'.1, ?_⟩)) heq
-            · rw [Finset.mem_insert, not_or]
-              exact ⟨hcb, h₁.2⟩
-            · rw [Finset.mem_insert, not_or]
-              exact ⟨hcb2, h₂.2⟩
-      have hterm : ∀ e ∈ D, S e ⊆ Y →
-          3 ^ (4 - ((S e).filter (fun y => cls y ∈ insert b B)).card) *
-              (Y.filter (fun y => cls y = b)).card ≤
-            ∑ x ∈ Y.filter (fun y => cls y = b),
-              if S e ⊆ Y.filter (fun y => cls y ≠ b ∨ y = x) then
-                3 ^ (4 - ((S e).filter (fun y => cls y ∈ B)).card) else 0 := by
-        intro e he hSY
-        by_cases hmeet : ∃ y ∈ S e, cls y = b
-        · obtain ⟨y, hyS, hyb⟩ := hmeet
-          have hyF : y ∈ Y.filter (fun y => cls y = b) := Finset.mem_filter.mpr ⟨hSY hyS, hyb⟩
-          have huniq : ∀ z ∈ S e, cls z = b → z = y := fun z hz hzb =>
-            (hD e he).2 (Finset.mem_coe.mpr hz) (Finset.mem_coe.mpr hyS) (hzb.trans hyb.symm)
-          have hzero : ∀ x ∈ Y.filter (fun y => cls y = b), x ≠ y →
-              (if S e ⊆ Y.filter (fun y => cls y ≠ b ∨ y = x) then
-                3 ^ (4 - ((S e).filter (fun y => cls y ∈ B)).card) else 0) = 0 := by
-            intro x _ hxy
-            rw [if_neg]
-            intro hsub
-            rcases (Finset.mem_filter.mp (hsub hyS)).2 with h | h
-            · exact h hyb
-            · exact hxy h.symm
-          have hsubY : S e ⊆ Y.filter (fun y' => cls y' ≠ b ∨ y' = y) := by
-            intro z hz
-            refine Finset.mem_filter.mpr ⟨hSY hz, ?_⟩
-            by_cases hzb : cls z = b
-            · exact Or.inr (huniq z hz hzb)
-            · exact Or.inl hzb
-          rw [Finset.sum_eq_single_of_mem y hyF hzero, if_pos hsubY]
-          have hins : (S e).filter (fun z => cls z ∈ insert b B) =
-              insert y ((S e).filter (fun z => cls z ∈ B)) := by
-            ext z
-            simp only [Finset.mem_filter, Finset.mem_insert]
-            constructor
-            · rintro ⟨hz, hzb | hzB⟩
-              · exact Or.inl (huniq z hz hzb)
-              · exact Or.inr ⟨hz, hzB⟩
-            · rintro (rfl | ⟨hz, hzB⟩)
-              · exact ⟨hyS, Or.inl hyb⟩
-              · exact ⟨hz, Or.inr hzB⟩
-          have hynot : y ∉ (S e).filter (fun z => cls z ∈ B) := by
-            intro h
-            have h' := (Finset.mem_filter.mp h).2
-            rw [hyb] at h'
-            exact hb h'
-          have hk4 : ((S e).filter (fun z => cls z ∈ insert b B)).card ≤ 4 :=
-            (Finset.card_filter_le _ _).trans (hD e he).1
-          rw [hins, Finset.card_insert_of_notMem hynot] at hk4 ⊢
-          generalize ((S e).filter (fun z => cls z ∈ B)).card = k at hk4 ⊢
-          obtain ⟨j, hj⟩ : ∃ j, 4 - k = j + 1 := ⟨3 - k, by omega⟩
-          rw [hj, show 4 - (k + 1) = j by omega, pow_succ]
-          exact Nat.mul_le_mul_left _ hFcard
-        · push_neg at hmeet
-          have hsubAll : ∀ x ∈ Y.filter (fun y => cls y = b),
-              S e ⊆ Y.filter (fun y => cls y ≠ b ∨ y = x) :=
-            fun x _ z hz => Finset.mem_filter.mpr ⟨hSY hz, Or.inl (hmeet z hz)⟩
-          rw [Finset.sum_congr rfl (fun x hx => if_pos (hsubAll x hx)), Finset.sum_const,
-            smul_eq_mul]
-          have hfeq : (S e).filter (fun z => cls z ∈ insert b B) =
-              (S e).filter (fun z => cls z ∈ B) := by
-            refine Finset.filter_congr fun z hz => ?_
-            rw [Finset.mem_insert]
-            have := hmeet z hz
-            tauto
-          rw [hfeq]
-          exact (mul_comm _ _).le
-      have havg : (∑ e ∈ D.filter (fun e => S e ⊆ Y),
-            3 ^ (4 - ((S e).filter (fun y => cls y ∈ insert b B)).card)) *
-              (Y.filter (fun y => cls y = b)).card ≤
-          ∑ x ∈ Y.filter (fun y => cls y = b),
-            ∑ e ∈ D.filter (fun e => S e ⊆ Y.filter (fun y => cls y ≠ b ∨ y = x)),
-              3 ^ (4 - ((S e).filter (fun y => cls y ∈ B)).card) := by
-        rw [Finset.sum_mul, Finset.sum_filter]
-        calc ∑ e ∈ D, (if S e ⊆ Y then
-                3 ^ (4 - ((S e).filter (fun y => cls y ∈ insert b B)).card) *
-                  (Y.filter (fun y => cls y = b)).card else 0)
-            ≤ ∑ e ∈ D, ∑ x ∈ Y.filter (fun y => cls y = b),
-                (if S e ⊆ Y.filter (fun y => cls y ≠ b ∨ y = x) then
-                  3 ^ (4 - ((S e).filter (fun y => cls y ∈ B)).card) else 0) := by
-              refine Finset.sum_le_sum fun e he => ?_
-              by_cases hSY : S e ⊆ Y
-              · rw [if_pos hSY]
-                exact hterm e he hSY
-              · rw [if_neg hSY]
-                exact Nat.zero_le _
-          _ = ∑ x ∈ Y.filter (fun y => cls y = b), ∑ e ∈ D,
-                (if S e ⊆ Y.filter (fun y => cls y ≠ b ∨ y = x) then
-                  3 ^ (4 - ((S e).filter (fun y => cls y ∈ B)).card) else 0) := Finset.sum_comm
-          _ = _ := Finset.sum_congr rfl (fun x _ => (Finset.sum_filter _ _).symm)
-      have hle : ∑ x ∈ Y.filter (fun y => cls y = b), (∑ e ∈ D.filter (fun e => S e ⊆ Y),
-            3 ^ (4 - ((S e).filter (fun y => cls y ∈ insert b B)).card)) ≤
-          ∑ x ∈ Y.filter (fun y => cls y = b),
-            ∑ e ∈ D.filter (fun e => S e ⊆ Y.filter (fun y => cls y ≠ b ∨ y = x)),
-              3 ^ (4 - ((S e).filter (fun y => cls y ∈ B)).card) := by
-        rw [Finset.sum_const, smul_eq_mul, mul_comm]
-        exact havg
-      obtain ⟨x, hxF, hx⟩ := Finset.exists_le_of_sum_le hFne hle
-      obtain ⟨Y', hY'sub, hY'inj, hY'bound⟩ := hstep x hxF
-      exact ⟨Y', hY'sub.trans (Finset.filter_subset _ _), hY'inj, hx.trans hY'bound⟩
-    · push_neg at hF
-      have hYB : Y.filter (fun y => cls y ∉ B) = Y.filter (fun y => cls y ∉ insert b B) := by
-        refine Finset.filter_congr fun y hy => ?_
-        rw [Finset.mem_insert]
-        have := hF y hy
-        tauto
-      obtain ⟨Y', hY'sub, hY'inj, hY'bound⟩ := ih Y
-        (fun x hx hxB => hfib x hx (Finset.mem_insert_of_mem hxB)) (by rw [hYB]; exact hinj)
-      refine ⟨Y', hY'sub, hY'inj, le_trans (le_of_eq ?_) hY'bound⟩
-      refine Finset.sum_congr rfl fun e he => ?_
-      have hSY := (Finset.mem_filter.mp he).2
-      have hfeq : (S e).filter (fun z => cls z ∈ insert b B) =
-          (S e).filter (fun z => cls z ∈ B) := by
-        refine Finset.filter_congr fun z hz => ?_
-        rw [Finset.mem_insert]
-        have := hF z (hSY hz)
-        tauto
-      rw [hfeq]
+/-- Choose an independent set whose retained marks dominate their original
+weighted mass. Weights depend only on the number of unsupported vertices. -/
+theorem select_weighted (N : α → Finset α) (k d : ℕ) (V : Finset α) (D : Finset γ)
+    (P : γ → Finset α) (hdeg : ∀ x ∈ V, (N x).card ≤ d)
+    (hloop : ∀ x ∈ V, x ∉ N x)
+    (hsym : ∀ x ∈ V, ∀ y ∈ V, y ∈ N x → x ∈ N y)
+    (hP : ∀ e ∈ D, P e ⊆ V ∧ (P e).card ≤ k ∧ ∀ x ∈ P e, Disjoint (P e) (N x)) :
+    ∃ X ⊆ V, (∀ x ∈ X, ∀ y ∈ X, y ∉ N x) ∧
+      (∑ e ∈ D, (d+1)^(k-(P e).card)) ≤ (d+1)^k * (D.filter (fun e => P e ⊆ X)).card := by
+  classical
+  induction V using Finset.strongInductionOn generalizing D P with
+  | _ V ih =>
+    by_cases hvne : V.Nonempty
+    · let mass := ∑ e ∈ D, (d+1)^(k-(P e).card)
+      let step := fun (v : α) (e : γ) => if Disjoint (P e) (N v) then (d+1)^(k-((P e).erase v).card) else 0
+      have havg : (∑ _ ∈ V,mass) ≤ ∑ v ∈ V, ∑ e ∈ D, step v e := calc
+        _ = ∑ e ∈ D, V.card*(d+1)^(k-(P e).card) := by simp [mass,mul_sum]
+        _ ≤ ∑ e ∈ D, ∑ v ∈ V, step v e := sum_le_sum (fun e he =>
+          mark_average V (P e) N k d (hP e he).1 (hP e he).2.1 hdeg hsym (hP e he).2.2)
+        _ = _ := sum_comm
+      obtain ⟨v,hv,hretain⟩ := exists_le_of_sum_le hvne havg
+      let V' := V.erase v \ N v
+      let D' := D.filter (fun e => Disjoint (P e) (N v))
+      let P' := fun e => (P e).erase v
+      have hlt : V' ⊂ V := Finset.ssubset_of_subset_of_ssubset sdiff_subset (erase_ssubset hv)
+      have hsubV : V' ⊆ V := Finset.Subset.trans sdiff_subset (erase_subset _ _)
+      have hP' : ∀ e ∈ D', P' e ⊆ V' ∧ (P' e).card ≤ k ∧ ∀ x ∈ P' e, Disjoint (P' e) (N x) := by
+        intro e he
+        obtain ⟨heD,hdis⟩ := mem_filter.mp he
+        obtain ⟨hPV,hk,hind⟩ := hP e heD
+        refine ⟨?_, (card_le_card (erase_subset _ _)).trans hk, ?_⟩
+        · intro z hz
+          obtain ⟨hne,hmem⟩ := mem_erase.mp hz
+          exact mem_sdiff.mpr ⟨mem_erase.mpr ⟨hne,hPV hmem⟩,disjoint_left.mp hdis hmem⟩
+        · intro x hx
+          exact (hind x (mem_of_mem_erase hx)).mono_left (erase_subset _ _)
+      obtain ⟨X,hXV,hind,hcount⟩ := ih V' hlt D' P'
+        (fun x hx => hdeg x (hsubV hx)) (fun x hx => hloop x (hsubV hx))
+        (fun x hx y hy => hsym x (hsubV hx) y (hsubV hy)) hP'
+      refine ⟨insert v X, insert_subset hv (hXV.trans hsubV), ?_, ?_⟩
+      · intro x hx y hy
+        rcases mem_insert.mp hx with hxv | hxX
+        · subst x
+          rcases mem_insert.mp hy with hyv | hyX
+          · subst y
+            exact hloop _ hv
+          · exact (mem_sdiff.mp (hXV hyX)).2
+        · rcases mem_insert.mp hy with hyv | hyX
+          · subst y
+            exact fun h => (mem_sdiff.mp (hXV hxX)).2 (hsym _ (hsubV (hXV hxX)) _ hv h)
+          · exact hind _ hxX _ hyX
+      · have hsums : (∑ e ∈ D, step v e) = ∑ e ∈ D', (d+1)^(k-(P' e).card) := (sum_filter ..).symm
+        have hfinal : D'.filter (fun e => P' e ⊆ X) ⊆ D.filter (fun e => P e ⊆ insert v X) := by
+          intro e he
+          obtain ⟨heD', heX⟩ := mem_filter.mp he
+          refine mem_filter.mpr ⟨(mem_filter.mp heD').1, ?_⟩
+          intro z hz
+          by_cases hvz : z=v
+          · exact mem_insert.mpr (Or.inl hvz)
+          · exact mem_insert_of_mem (heX (mem_erase.mpr ⟨hvz,hz⟩))
+        exact ((hretain.trans_eq hsums).trans hcount).trans (Nat.mul_le_mul_left _ (card_le_card hfinal))
+    · have heq := not_nonempty_iff_eq_empty.mp hvne
+      have hzero e (he : e ∈ D) : P e = ∅ := by
+        apply subset_empty.mp
+        exact heq ▸ (hP e he).1
+      refine ⟨∅,empty_subset _,by simp,?_⟩
+      rw [filter_eq_self.mpr (fun e he => by simp [hzero e he])]
+      rw [sum_const_nat (m := (d+1)^k) (fun e he => by simp [hzero e he]),mul_comm]
 
-theorem thin_all {γ : Type*} [DecidableEq γ] (cls : γ → α → β) (S : ι → Finset α)
-    (R : Finset γ) :
-    ∀ (Y : Finset α) (D : Finset ι),
-      (∀ v ∈ R, ∀ x ∈ Y, (Y.filter (fun y => cls v y = cls v x)).card ≤ 3) →
-      (∀ e ∈ D, S e ⊆ Y ∧ (S e).card ≤ 4 ∧ ∀ v ∈ R, Set.InjOn (cls v) ↑(S e)) →
-      ∃ X ⊆ Y, (∀ v ∈ R, Set.InjOn (cls v) ↑X) ∧
-        D.card ≤ 81 ^ R.card * (D.filter (fun e => S e ⊆ X)).card := by
-  induction R using Finset.induction_on with
-  | empty =>
-    intro Y D _ hD
-    refine ⟨Y, Finset.Subset.refl _, fun v hv => absurd hv (Finset.notMem_empty v), ?_⟩
-    rw [Finset.card_empty, pow_zero, one_mul]
-    exact Finset.card_le_card (fun e he => Finset.mem_filter.mpr ⟨he, (hD e he).1⟩)
-  | insert v R hv ih =>
-    intro Y D hfib hD
-    obtain ⟨Y₁, hY₁, hinj₁, hbound₁⟩ := greedy (cls v) S D
-      (fun e he => ⟨(hD e he).2.1, (hD e he).2.2 v (Finset.mem_insert_self v R)⟩)
-      (Y.image (cls v)) Y
-      (fun x hx _ => hfib v (Finset.mem_insert_self v R) x hx)
-      (by
-        have hempty : Y.filter (fun y => cls v y ∉ Y.image (cls v)) = ∅ :=
-          Finset.filter_false_of_mem (fun y hy h => h (Finset.mem_image_of_mem _ hy))
-        rw [hempty, Finset.coe_empty]
-        exact Set.injOn_empty _)
-    have hw : D.card ≤ ∑ e ∈ D.filter (fun e => S e ⊆ Y),
-        3 ^ (4 - ((S e).filter (fun y => cls v y ∈ Y.image (cls v))).card) := by
-      have hDY : D.filter (fun e => S e ⊆ Y) = D :=
-        Finset.filter_true_of_mem (fun e he => (hD e he).1)
-      rw [hDY, Finset.card_eq_sum_ones]
-      exact Finset.sum_le_sum fun e _ => Nat.one_le_pow _ _ (by norm_num)
-    obtain ⟨X, hX, hinjX, hboundX⟩ := ih Y₁ (D.filter (fun e => S e ⊆ Y₁))
-      (fun u hu x hx => le_trans (Finset.card_le_card (Finset.filter_subset_filter _ hY₁))
-        (hfib u (Finset.mem_insert_of_mem hu) x (hY₁ hx)))
-      (fun e he => ⟨(Finset.mem_filter.mp he).2, (hD e (Finset.mem_filter.mp he).1).2.1,
-        fun u hu => (hD e (Finset.mem_filter.mp he).1).2.2 u (Finset.mem_insert_of_mem hu)⟩)
-    refine ⟨X, hX.trans hY₁, ?_, ?_⟩
-    · intro u hu
-      rcases Finset.mem_insert.mp hu with rfl | hu
-      · exact hinj₁.mono (Finset.coe_subset.mpr hX)
-      · exact hinjX u hu
-    · rw [Finset.card_insert_of_notMem hv, pow_succ]
-      have hsub : (D.filter (fun e => S e ⊆ Y₁)).filter (fun e => S e ⊆ X) ⊆
-          D.filter (fun e => S e ⊆ X) :=
-        Finset.filter_subset_filter _ (Finset.filter_subset _ _)
-      calc D.card ≤ 81 * (D.filter (fun e => S e ⊆ Y₁)).card := hw.trans hbound₁
-        _ ≤ 81 * (81 ^ R.card *
-              ((D.filter (fun e => S e ⊆ Y₁)).filter (fun e => S e ⊆ X)).card) :=
-          Nat.mul_le_mul_left _ hboundX
-        _ ≤ 81 ^ R.card * 81 * (D.filter (fun e => S e ⊆ X)).card := by
-          rw [← mul_assoc, mul_comm 81 (81 ^ R.card)]
-          exact Nat.mul_le_mul_left _ (Finset.card_le_card hsub)
+end SharpThin
 
-end Greedy
 
-section Geometry
-
-open EuclideanGeometry
+namespace PencilGeometry
+open EuclideanGeometry Finset
 open scoped Classical
+theorem pencil_line_bound (T : Finset ℝ²) (cap : NonCollinearFor 5 (T : Set ℝ²)) (v b : ℝ²) :
+    (T.filter (fun p => p ∈ line[ℝ, v, b])).card ≤ 4 := by
+  by_contra! h
+  obtain ⟨S, hs, hfive⟩ := exists_subset_card_eq (show 5 ≤ _ from h)
+  apply cap (S : Set ℝ²) (coe_subset.mpr (hs.trans (filter_subset ..)))
+    S.finite_toSet (by simpa using hfive)
+  apply (collinear_iff_exists_forall_eq_smul_vadd _).mpr
+  refine ⟨v, b -ᵥ v, ?_⟩
+  intro p hp
+  obtain ⟨u, hu⟩ := mem_affineSpan_pair_iff_exists_lineMap_eq.mp (mem_filter.mp (hs hp)).2
+  exact ⟨u, hu.symm⟩
 
-theorem collinear_of_subset_line {s : Set ℝ²} {p q : ℝ²} (h : s ⊆ line[ℝ, p, q]) :
-    Collinear ℝ s := by
-  have hc : Collinear ℝ (insert p s) := by
-    rw [collinear_iff_of_mem (Set.mem_insert p s)]
-    refine ⟨q -ᵥ p, fun z hz => ?_⟩
-    rcases hz with rfl | hz
-    · exact ⟨0, by simp⟩
-    · obtain ⟨r, hr⟩ := mem_affineSpan_pair_iff_exists_lineMap_eq.mp (h hz)
-      exact ⟨r, by rw [← hr, AffineMap.lineMap_apply]⟩
-  exact hc.subset (Set.subset_insert p s)
+theorem radial_injOn_line {v x y : ℝ²} (hv : v ∉ line[ℝ, x, y]) :
+    Set.InjOn (fun z : ℝ² => line[ℝ, v, z]) (line[ℝ, x, y] : Set ℝ²) := by
+  intro p hp q hq hrad
+  by_contra hpq
+  have hop := affineSpan_pair_eq_of_mem_of_mem_of_ne hp hq hpq
+  have hpr : p ∈ line[ℝ,v,p] := right_mem_affineSpan_pair ..
+  change line[ℝ,v,p] = line[ℝ,v,q] at hrad
+  have hqr : q ∈ line[ℝ,v,p] := by rw [hrad]; exact right_mem_affineSpan_pair ..
+  have hsame := affineSpan_pair_eq_of_mem_of_mem_of_ne hpr hqr hpq
+  exact hv ((hop.symm.trans hsame) ▸ left_mem_affineSpan_pair ℝ v p)
 
-theorem fiber_le_three (T R : Finset ℝ²) (hT : NonCollinearFor 5 (T : Set ℝ²)) (hRT : R ⊆ T)
-    (v : ℝ²) (hv : v ∈ R) (x : ℝ²) :
-    ((T \ R).filter (fun y => line[ℝ, v, y] = line[ℝ, v, x])).card ≤ 3 := by
+
+end PencilGeometry
+
+namespace SimultaneousPencils
+open EuclideanGeometry Finset
+open scoped Classical BigOperators
+
+noncomputable def neighbors (T R : Finset ℝ²) (x : ℝ²) : Finset ℝ² :=
+  R.biUnion fun v => ((T \ R).filter (fun y => line[ℝ,v,y] = line[ℝ,v,x])).erase x
+
+lemma mem_neighbors {T R : Finset ℝ²} {x y : ℝ²} :
+    y ∈ neighbors T R x ↔ y ≠ x ∧ y ∈ T \ R ∧ ∃ v ∈ R, line[ℝ,v,y] = line[ℝ,v,x] := by
+  simp only [neighbors, mem_biUnion, mem_erase, mem_filter]
+  aesop
+
+lemma symmetric_on {T R : Finset ℝ²} {x y : ℝ²} (hx : x ∈ T \ R)
+    (edge : y ∈ neighbors T R x) : x ∈ neighbors T R y := by
+  obtain ⟨hne, _, v, hv, eq⟩ := mem_neighbors.mp edge
+  exact mem_neighbors.mpr ⟨hne.symm, hx, v, hv, eq.symm⟩
+
+lemma neighbors_card {T R : Finset ℝ²}
+    (cap : NonCollinearFor 5 (T : Set ℝ²)) (hRT : R ⊆ T) {x : ℝ²} (hx : x ∈ T \ R) :
+    (neighbors T R x).card ≤ 2 * R.card := by
+  let f (v : ℝ²) := (T \ R).filter (fun y => line[ℝ,v,y] = line[ℝ,v,x])
+  calc
+    (neighbors T R x).card ≤ ∑ v ∈ R, ((f v).erase x).card := card_biUnion_le
+    _ ≤ ∑ _v ∈ R, 2 := by
+      apply sum_le_sum
+      intro v hv
+      let P := T.filter (fun z => z ∈ line[ℝ,v,x])
+      have hvP : v ∈ P := mem_filter.mpr ⟨hRT hv,left_mem_affineSpan_pair ..⟩
+      have hnv : x ≠ v := fun h => (mem_sdiff.mp hx).2 (h ▸ hv)
+      have hxP : x ∈ P.erase v := mem_erase.mpr ⟨hnv,mem_filter.mpr
+        ⟨(mem_sdiff.mp hx).1,right_mem_affineSpan_pair ..⟩⟩
+      have sub : (f v).erase x ⊆ (P.erase v).erase x := by
+        intro z hz
+        obtain ⟨hzx,hzF⟩ := mem_erase.mp hz
+        obtain ⟨hzT,eq⟩ := mem_filter.mp hzF
+        exact mem_erase.mpr ⟨hzx,mem_erase.mpr
+          ⟨fun h => (mem_sdiff.mp hzT).2 (h ▸ hv),
+           mem_filter.mpr ⟨(mem_sdiff.mp hzT).1,eq ▸ right_mem_affineSpan_pair ℝ v z⟩⟩⟩
+      have count := card_le_card sub
+      rw [card_erase_of_mem hxP,card_erase_of_mem hvP] at count
+      have cap4 : P.card ≤ 4 := PencilGeometry.pencil_line_bound T cap v x
+      omega
+    _ = 2 * R.card := by simp [Nat.mul_comm]
+
+lemma support_independent {T R e : Finset ℝ²} (htwo : e.card = 2)
+    (hoff : ∀ v ∈ R, v ∉ affineSpan ℝ (e : Set ℝ²)) :
+    ∀ x ∈ T.filter (fun p => p ∈ affineSpan ℝ (e : Set ℝ²)),
+      ∀ y ∈ T.filter (fun p => p ∈ affineSpan ℝ (e : Set ℝ²)), y ∉ neighbors T R x := by
+  obtain ⟨a,b,_,rfl⟩ := card_eq_two.mp htwo
+  intro x hx y hy h
+  obtain ⟨hyx,_,v,hv,he⟩ := mem_neighbors.mp h
+  have hvL := hoff v hv
+  rw [coe_pair] at hvL
+  apply hyx
+  apply PencilGeometry.radial_injOn_line hvL _ _ he
+  · change y ∈ line[ℝ,a,b]
+    simpa only [coe_pair] using (mem_filter.mp hy).2
+  · change x ∈ line[ℝ,a,b]
+    simpa only [coe_pair] using (mem_filter.mp hx).2
+
+lemma direction_injective {T R X : Finset ℝ²} (hX : X ⊆ T \ R)
+    (hind : ∀ x ∈ X, ∀ y ∈ X, y ∉ neighbors T R x) :
+    ∀ v ∈ R, Set.InjOn (fun x : ℝ² => line[ℝ,v,x]) (X : Set ℝ²) := by
+  intro v hv x hx y hy he
   by_contra h
-  push_neg at h
-  obtain ⟨A, hA, hAcard⟩ := Finset.exists_subset_card_eq
-    (show 4 ≤ ((T \ R).filter (fun y => line[ℝ, v, y] = line[ℝ, v, x])).card by omega)
-  have hvA : v ∉ A := fun hvA => (Finset.mem_sdiff.mp (Finset.mem_filter.mp (hA hvA)).1).2 hv
-  have hcard : (insert v A).card = 5 := by rw [Finset.card_insert_of_notMem hvA, hAcard]
-  have hsub : (↑(insert v A) : Set ℝ²) ⊆ ↑T := by
-    intro z hz
-    rcases Finset.mem_insert.mp (Finset.mem_coe.mp hz) with rfl | hz
-    · exact Finset.mem_coe.mpr (hRT hv)
-    · exact Finset.mem_coe.mpr (Finset.mem_sdiff.mp (Finset.mem_filter.mp (hA hz)).1).1
-  have hline : (↑(insert v A) : Set ℝ²) ⊆ line[ℝ, v, x] := by
-    intro z hz
-    rcases Finset.mem_insert.mp (Finset.mem_coe.mp hz) with rfl | hz
-    · exact left_mem_affineSpan_pair ℝ _ x
-    · have h' := (Finset.mem_filter.mp (hA hz)).2
-      rw [← h']
-      exact right_mem_affineSpan_pair ℝ v z
-  exact hT _ hsub (Finset.finite_toSet _) (by rw [Set.ncard_coe_finset, hcard])
-    (collinear_of_subset_line hline)
+  exact hind y hy x hx (mem_neighbors.mpr ⟨h,hX hx,v,hv,he⟩)
 
-theorem injOn_line (v : ℝ²) (e : Finset ℝ²) (hv : v ∉ affineSpan ℝ (e : Set ℝ²))
-    (T : Finset ℝ²) :
-    Set.InjOn (fun x : ℝ² => line[ℝ, v, x])
-      ↑(T.filter (fun z => z ∈ affineSpan ℝ (e : Set ℝ²))) := by
-  intro x hx y hy hxy
-  by_contra hne
-  have hx' := (Finset.mem_filter.mp (Finset.mem_coe.mp hx)).2
-  have hy' := (Finset.mem_filter.mp (Finset.mem_coe.mp hy)).2
-  have hxy' : line[ℝ, v, x] = line[ℝ, v, y] := hxy
-  have hyl : y ∈ line[ℝ, v, x] := by
-    rw [hxy']
-    exact right_mem_affineSpan_pair ℝ v y
-  have hcol : Collinear ℝ ({y, v, x} : Set ℝ²) := collinear_insert_of_mem_affineSpan_pair hyl
-  have hvxy : v ∈ line[ℝ, x, y] :=
-    hcol.mem_affineSpan_of_mem_of_ne (by simp) (by simp) (by simp) hne
-  exact hv (affineSpan_pair_le_of_mem_of_mem hx' hy' hvxy)
+theorem four_point_thinning (T R : Finset ℝ²) (cap : NonCollinearFor 5 (T : Set ℝ²))
+    (hRT : R ⊆ T) (D : Finset (Finset ℝ²))
+    (hD : ∀ e ∈ D, e.card = 2 ∧ (T.filter (fun z => z ∈ affineSpan ℝ (e : Set ℝ²))).card = 4 ∧
+      ∀ v ∈ R, v ∉ affineSpan ℝ (e : Set ℝ²)) :
+    ∃ X ⊆ T \ R, (∀ v ∈ R, Set.InjOn (fun x : ℝ² => line[ℝ,v,x]) (X : Set ℝ²)) ∧
+      D.card ≤ (2*R.card+1)^4 * (D.filter (fun (e : Finset ℝ²) =>
+        T.filter (fun z => z ∈ affineSpan ℝ (e : Set ℝ²)) ⊆ X)).card := by
+  let P (e : Finset ℝ²) := T.filter (fun z => z ∈ affineSpan ℝ (e : Set ℝ²))
+  have hP : ∀ e ∈ D, P e ⊆ T \ R ∧ (P e).card ≤ 4 ∧
+      ∀ x ∈ P e, Disjoint (P e) (neighbors T R x) := by
+    intro e he
+    obtain ⟨htwo,hfour,hoff⟩ := hD e he
+    refine ⟨?_,hfour.le,?_⟩
+    · intro x hx
+      have hp := mem_filter.mp hx
+      exact mem_sdiff.mpr ⟨hp.1,fun h => hoff x h hp.2⟩
+    · intro x hx
+      exact disjoint_left.mpr (fun _ hy => support_independent htwo hoff x hx _ hy)
+  obtain ⟨X,hX,hi,hc⟩ := SharpThin.select_weighted (neighbors T R) 4 (2*R.card) (T \ R) D P
+    (fun _ hx => neighbors_card cap hRT hx)
+    (fun x _ h => (mem_neighbors.mp h).1 rfl)
+    (fun _ hx _ _ => symmetric_on hx) hP
+  refine ⟨X, hX, direction_injective hX hi, ?_⟩
+  have unitWeight (e) (he : e ∈ D) : (2*R.card+1)^(4-(P e).card) = 1 := by
+    rw [show (P e).card = 4 from (hD e he).2.1]
+    simp
+  simpa only [sum_const_nat unitWeight, Nat.mul_one] using hc
 
-end Geometry
+lemma polynomial_le_registered (r : ℕ) : (2*r+1)^4 ≤ 81^r := by
+  have hp (s : ℕ) : 2*s+1 ≤ 3^s := by
+    induction s with
+    | zero => decide
+    | succ s ih =>
+      rw [pow_succ]
+      omega
+  calc
+    (2*r+1)^4 ≤ (3^r)^4 := Nat.pow_le_pow_left (hp r) _
+    _ = (3^4)^r := by rw [← pow_mul, Nat.mul_comm r 4, pow_mul]
+    _ = 81^r := by norm_num
 
-end OMAStepE101Thinning
+end SimultaneousPencils
 
-open EuclideanGeometry in
-open scoped Classical in
+open SimultaneousPencils
+
 theorem OMA.solution : OMA.R_Erdos101_erdos_101_R3_H2_R3_H2_R3_H3_R3.H1 := by
-  intro T R hT hRT D hD
-  have hSsub : ∀ e ∈ D, T.filter (fun z => z ∈ affineSpan ℝ (e : Set ℝ²)) ⊆ T \ R := by
-    intro e he z hz
-    have hz' := Finset.mem_filter.mp hz
-    exact Finset.mem_sdiff.mpr ⟨hz'.1, fun hzR => (hD e he).2.2 z hzR hz'.2⟩
-  obtain ⟨X, hX, hinj, hcount⟩ := OMAStepE101Thinning.thin_all
-    (fun v x : ℝ² => line[ℝ, v, x])
-    (fun e : Finset ℝ² => T.filter (fun z => z ∈ affineSpan ℝ (e : Set ℝ²))) R (T \ R) D
-    (fun v hv x _ => OMAStepE101Thinning.fiber_le_three T R hT hRT v hv x)
-    (fun e he => ⟨hSsub e he, (hD e he).2.1.le,
-      fun v hv => OMAStepE101Thinning.injOn_line v e ((hD e he).2.2 v hv) T⟩)
-  exact ⟨X, hX, hinj, hcount⟩
+  intro T R cap hRT D hD
+  obtain ⟨X,hX,hi,hc⟩ := four_point_thinning T R cap hRT D hD
+  exact ⟨X,hX,hi,hc.trans (Nat.mul_le_mul_right _ (polynomial_le_registered _))⟩

@@ -1,58 +1,40 @@
 import OMAReductions.R_Erdos101_erdos_101_R2_H1_R2_H2_R3_H2_R3
 import Mathlib
-
+open scoped EuclideanGeometry
 open EuclideanGeometry
-
-namespace OMA.Fable
-
-theorem four_pts {S : Finset ℝ²} {L : AffineSubspace ℝ ℝ²}
-    [DecidablePred fun p : ℝ² => p ∈ L]
-    (hL : L ∈ linesWithPointsFor 4 (S : Set ℝ²)) :
-    (S.filter (fun p => p ∈ L)).card = 4 := by
-  have he : ((S.filter (fun p => p ∈ L) : Finset ℝ²) : Set ℝ²) = (L : Set ℝ²) ∩ S := by
-    ext p
-    simp [and_comm]
-  rw [← Set.ncard_coe_finset, he]
-  exact hL.2
-
-theorem line_thru {S : Finset ℝ²} {L : AffineSubspace ℝ ℝ²}
-    (hL : L ∈ linesWithPointsFor 4 (S : Set ℝ²)) {p q : ℝ²}
-    (hp : p ∈ L) (hq : q ∈ L) (hne : p ≠ q) : line[ℝ, p, q] = L := by
-  obtain ⟨⟨a, _, b, _, hab, rfl⟩, _⟩ := hL
-  have hcol : Collinear ℝ ({p, q, a, b} : Set ℝ²) :=
-    collinear_insert_insert_of_mem_affineSpan_pair hp hq
-  rw [hcol.affineSpan_eq_of_ne (by simp) (by simp) hne,
-    hcol.affineSpan_eq_of_ne (by simp) (by simp) hab]
-
-theorem through_le (T : Finset ℝ²) (L4 : Finset (AffineSubspace ℝ ℝ²))
-    (h : ∀ L ∈ L4, L ∈ linesWithPointsFor 4 (T : Set ℝ²)) (b : ℝ²)
-    [DecidablePred fun L : AffineSubspace ℝ ℝ² => b ∈ L] :
-    (L4.filter (fun L => b ∈ L)).card ≤ T.card := by
-  classical
-  refine le_trans (Finset.card_le_card (t := T.image (fun q => line[ℝ, b, q])) ?_)
-    Finset.card_image_le
-  intro L hL
-  rw [Finset.mem_filter] at hL
-  have h4 := four_pts (hL := h L hL.1)
-  have hne : ((T.filter (fun p => p ∈ L)).erase b).Nonempty := by
-    rw [← Finset.card_pos]
-    have h5 := Finset.pred_card_le_card_erase (a := b) (s := T.filter (fun p => p ∈ L))
-    omega
-  obtain ⟨q, hq⟩ := hne
-  rw [Finset.mem_erase, Finset.mem_filter] at hq
-  exact Finset.mem_image.mpr ⟨q, hq.2.1, line_thru (h L hL.1) hL.2 hq.2.2 (Ne.symm hq.1)⟩
-
-end OMA.Fable
-
 theorem OMA.solution : OMA.R_Erdos101_erdos_101_R2_H1_R2_H2_R3_H2_R3.H1 := by
-  intro T B L4 h
+  intro T B L4 hL
   classical
-  refine le_trans (Finset.card_le_card
-    (t := B.biUnion (fun b => L4.filter (fun L => b ∈ L))) ?_) ?_
-  · intro L hL
-    rw [Finset.mem_filter] at hL
-    obtain ⟨hL4, b, hb, hbL⟩ := hL
-    exact Finset.mem_biUnion.mpr ⟨b, hb, Finset.mem_filter.mpr ⟨hL4, hbL⟩⟩
-  · refine le_trans Finset.card_biUnion_le ?_
-    refine le_trans (Finset.sum_le_sum (fun b _ => OMA.Fable.through_le T L4 h b)) ?_
-    rw [Finset.sum_const, smul_eq_mul]
+  let F := L4.filter fun L => ∃ b ∈ B, b ∈ L
+  have hE : ∀ L : {L // L ∈ F}, ∃ p : ℝ² × ℝ², p.1 ∈ B ∧ p.2 ∈ T ∧
+      p.1 ∈ (L : AffineSubspace ℝ ℝ²) ∧ p.2 ∈ (L : AffineSubspace ℝ ℝ²) ∧ p.1 ≠ p.2 := by
+    intro L
+    obtain ⟨b, hb, hbL⟩ := (Finset.mem_filter.mp L.property).2
+    obtain ⟨⟨u, hu, v, hv, huv, huvL⟩, _⟩ := hL _ (Finset.mem_filter.mp L.property).1
+    refine ⟨(b, if u = b then v else u), hb, ?_, hbL, ?_, ?_⟩
+    · split_ifs with h <;> assumption
+    · split_ifs with h
+      · rw [← huvL]; exact right_mem_affineSpan_pair ℝ u v
+      · rw [← huvL]; exact left_mem_affineSpan_pair ℝ u v
+    · split_ifs with h
+      · exact fun hq => huv (h.trans hq)
+      · exact fun hbq => h hbq.symm
+  let d := fun L : {L // L ∈ F} => Classical.choose (hE L)
+  let phi : {L // L ∈ F} → {p : ℝ² × ℝ² // p ∈ B ×ˢ T} := fun L =>
+    ⟨d L, Finset.mem_product.mpr ⟨(Classical.choose_spec (hE L)).1, (Classical.choose_spec (hE L)).2.1⟩⟩
+  have hi : Function.Injective phi := by
+    intro X Y e
+    apply Subtype.ext
+    have sX := (Classical.choose_spec (hE X)).2.2
+    have sY := (Classical.choose_spec (hE Y)).2.2
+    have eq : d X = d Y := congrArg Subtype.val e
+    have h1 : (d X).1 ∈ (X : AffineSubspace ℝ ℝ²) := by simpa using sX.1
+    have h2 : (d X).2 ∈ (X : AffineSubspace ℝ ℝ²) := by simpa using sX.2.1
+    have h3 : (d X).1 ≠ (d X).2 := by simpa using sX.2.2
+    have h4 : (d X).1 ∈ (Y : AffineSubspace ℝ ℝ²) := by simpa [congrArg Prod.fst eq] using sY.1
+    have h5 : (d X).2 ∈ (Y : AffineSubspace ℝ ℝ²) := by simpa [congrArg Prod.snd eq] using sY.2.1
+    exact (OMA.R_Erdos101_erdos_101_R2_H1_R2.line_eq_of_mem_linesWithPointsFor
+      (hL _ (Finset.mem_filter.mp X.property).1) h1 h2 h3).symm.trans
+      (OMA.R_Erdos101_erdos_101_R2_H1_R2.line_eq_of_mem_linesWithPointsFor
+      (hL _ (Finset.mem_filter.mp Y.property).1) h4 h5 h3)
+  simpa [F] using Fintype.card_le_of_injective phi hi

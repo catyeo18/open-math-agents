@@ -14,11 +14,6 @@ namespace OMA.A321651Disproof
 
 open OMA.S_oeis_a321651
 
-/-- Sum of the divisors of `M` among `1, ..., j`. -/
-def lowSum (M : ℕ) : ℕ → ℕ
-  | 0 => 0
-  | j + 1 => lowSum M j + if M % (j + 1) = 0 then j + 1 else 0
-
 /-- Search for the first `j` that is not a sum of distinct smaller divisors (with fuel). -/
 def findJ (M : ℕ) : ℕ → ℕ → ℕ → ℕ
   | 0, _, _ => 0
@@ -27,37 +22,15 @@ def findJ (M : ℕ) : ℕ → ℕ → ℕ → ℕ
     else if s < d then d else findJ M fuel (d + 1) s
 
 /-- A certified gap of `M`: `j ≤ M` and the divisors of `M` up to `j` sum to less than `j`. -/
-def ok (M : ℕ) : Bool :=
-  decide (findJ M 100 1 0 ≤ M) && decide (lowSum M (findJ M 100 1 0) < findJ M 100 1 0)
+abbrev ok (M : ℕ) : Prop :=
+  findJ M 100 1 0 ≤ M ∧ ∑ d ∈ (Finset.range (findJ M 100 1 0 + 1)).filter (· ∣ M), d < findJ M 100 1 0
 
-lemma lowSum_eq (M j : ℕ) :
-    lowSum M j = ∑ d ∈ Finset.range (j + 1), if d ∣ M then d else 0 := by
-  induction j with
-  | zero => simp [lowSum]
-  | succ j ih =>
-    rw [Finset.sum_range_succ, ← ih, lowSum]
-    simp only [Nat.dvd_iff_mod_eq_zero]
-
-lemma not_practical_of_gap {M j : ℕ} (hj : j ≤ M) (hlow : lowSum M j < j) :
-    ¬ IsPractical M := by
-  rintro ⟨-, h⟩
-  obtain ⟨s, hs, hsum⟩ := h j hj
-  have hsub : s ⊆ Finset.range (j + 1) := by
-    intro d hd
-    have h3 : d ≤ ∑ x ∈ s, x :=
-      Finset.single_le_sum (f := fun x => x) (fun _ _ => Nat.zero_le _) hd
-    exact Finset.mem_range.2 (by omega)
-  have h1 : ∑ d ∈ s, d = ∑ d ∈ s, (if d ∣ M then d else 0) :=
-    Finset.sum_congr rfl fun d hd => (if_pos (Nat.dvd_of_mem_divisors (hs hd))).symm
-  have h2 : ∑ d ∈ s, (if d ∣ M then d else 0) ≤
-      ∑ d ∈ Finset.range (j + 1), (if d ∣ M then d else 0) :=
-    Finset.sum_le_sum_of_subset hsub
-  rw [← lowSum_eq] at h2
-  omega
-
-lemma not_practical_of_ok {M : ℕ} (h : ok M = true) : ¬ IsPractical M := by
-  simp only [ok, Bool.and_eq_true, decide_eq_true_eq] at h
-  exact not_practical_of_gap h.1 h.2
+lemma not_practical_of_ok {M : ℕ} (h : ok M) : ¬ IsPractical M := by
+  rintro ⟨-, h'⟩
+  obtain ⟨s, hs, e⟩ := h' _ h.1
+  exact h.2.not_ge (e.ge.trans (Finset.sum_le_sum_of_subset fun d hd => Finset.mem_filter.2
+    ⟨Finset.mem_range.2 (by have := Finset.single_le_sum (f := fun x => x) (fun _ _ => Nat.zero_le _) hd; omega),
+      Nat.dvd_of_mem_divisors (hs hd)⟩))
 
 /-- The 72 values of k. -/
 def Sl : List ℕ :=
@@ -69,7 +42,7 @@ def Sl : List ℕ :=
 /-- The 75 values of m with k * m never practical for k in `Sl`. -/
 def Ml : List ℕ := [1, 2, 3] ++ Sl
 
-lemma check : (Sl.all fun k => Ml.all fun m => ok (k * m)) = true := by decide +kernel
+lemma check : ∀ k ∈ Sl, ∀ m ∈ Ml, ok (k * m) := by decide +kernel
 
 /-- The values k (shifted by one) of `Sl` inside `Fin 146`. -/
 def S : Finset (Fin 146) := Finset.univ.filter fun k => (k : ℕ) + 1 ∈ Sl
@@ -91,8 +64,7 @@ theorem OMA.disproof : ¬ (type_of% @OMA.S_oeis_a321651.main) := by
     intro k hk
     simp only [S, N, Finset.mem_filter, Finset.mem_univ, true_and] at hk ⊢
     intro hm
-    exact not_practical_of_ok
-      (List.all_eq_true.1 (List.all_eq_true.1 check _ hk) _ hm) (hf k)
+    exact not_practical_of_ok (check _ hk _ hm) (hf k)
   have hle := Finset.card_le_card_of_injOn f (fun k hk => key k hk) f.injective.injOn
   rw [card_S, card_N] at hle
   omega

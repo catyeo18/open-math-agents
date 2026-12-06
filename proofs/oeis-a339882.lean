@@ -40,15 +40,8 @@ lemma sq_mod8 (s : ℕ) : s ^ 2 % 8 = 0 ∨ s ^ 2 % 8 = 1 ∨ s ^ 2 % 8 = 4 := b
   rw [Nat.pow_mod]
   interval_cases s % 8 <;> simp
 
-lemma not_sq (p : ℕ) (hp : p.Prime) : ¬ IsSquare (p : ℤ) := by
-  rintro ⟨r, hr⟩
-  have h : p = r.natAbs * r.natAbs := by
-    have := congrArg Int.natAbs hr
-    rwa [Int.natAbs_mul, Int.natAbs_natCast] at this
-  rw [h] at hp
-  rcases Nat.prime_mul_iff.mp hp with ⟨h1, h2⟩ | ⟨h1, h2⟩
-  · rw [h2] at h1; exact Nat.not_prime_one h1
-  · rw [h2] at h1; exact Nat.not_prime_one h1
+lemma not_sq (p : ℕ) (hp : p.Prime) : ¬ IsSquare (p : ℤ) := fun h =>
+  hp.prime.not_isSquare (Int.isSquare_natCast_iff.mp h)
 
 theorem three (p : ℕ) (hp : p.Prime) (h3 : p % 8 = 3) :
     ∃ x y : ℕ, (x : ℤ) ^ 2 - (p : ℤ) * (y : ℤ) ^ 2 = -2 := by
@@ -85,19 +78,11 @@ theorem three (p : ℕ) (hp : p.Prime) (h3 : p % 8 = 3) :
     · -- a smaller Pell solution `(t, s)`
       have hwpos : 0 < w := by omega
       have hspos : 0 < s := by
-        rcases Nat.eq_zero_or_pos s with h0 | h0
-        · rw [h0] at hs
-          simp at hs
-          rw [hs] at e2
-          simp at e2
-          rcases e2 with e2 | e2
-          · exact absurd e2 hp.ne_zero
-          · omega
-        · exact h0
-      have htpos : 0 < t := by
-        rcases Nat.eq_zero_or_pos t with h0 | h0
-        · rw [h0] at ht; simp at ht
-        · exact h0
+        apply Nat.pos_of_ne_zero
+        intro h
+        subst s
+        simp_all [hp.ne_zero]
+      have htpos : 0 < t := by nlinarith
       have hst : s * t = w := by
         have : p * (s * t) ^ 2 = p * w ^ 2 := by rw [← e2, ht, hs]; ring
         have := Nat.eq_of_mul_eq_mul_left hp.pos this
@@ -110,13 +95,9 @@ theorem three (p : ℕ) (hp : p.Prime) (h3 : p % 8 = 3) :
     · -- `s² + 1 = p t²` is impossible mod 8
       have e : (s ^ 2 + 1) % 8 = (p * t ^ 2) % 8 := by rw [← hs, ← ht]
       rw [Nat.add_mod, Nat.mul_mod, h3] at e
-      rcases sq_mod8 s with h | h | h <;> rcases sq_mod8 t with h' | h' | h' <;>
-        rw [h] at e <;> rw [h'] at e <;> norm_num at e
+      have := sq_mod8 s; have := sq_mod8 t; omega
   -- `x0 - 1` and `x0 + 1` are coprime with product `p y0²`
-  have hx1 : 1 ≤ x0 := by
-    rcases Nat.eq_zero_or_pos x0 with h0 | h0
-    · rw [h0] at hx0; simp at hx0
-    · exact h0
+  have hx1 : 1 ≤ x0 := by nlinarith [hx0]
   obtain ⟨m, rfl⟩ : ∃ m, x0 = m + 1 := ⟨x0 - 1, by omega⟩
   have hm : m * (m + 2) = p * y0 ^ 2 := by nlinarith [hx0]
   have hcop : Nat.Coprime m (m + 2) := by
@@ -127,8 +108,7 @@ theorem three (p : ℕ) (hp : p.Prime) (h3 : p % 8 = 3) :
     exfalso
     have e : (t ^ 2) % 8 = (p * s ^ 2 + 2) % 8 := by rw [← ht, ← hs]
     rw [Nat.add_mod, Nat.mul_mod, h3] at e
-    rcases sq_mod8 s with h | h | h <;> rcases sq_mod8 t with h' | h' | h' <;>
-      rw [h] at e <;> rw [h'] at e <;> norm_num at e
+    have := sq_mod8 s; have := sq_mod8 t; omega
   · refine ⟨s, t, ?_⟩
     have e : ((s ^ 2 + 2 : ℕ) : ℤ) = ((p * t ^ 2 : ℕ) : ℤ) := by rw [← hs, ← ht]
     push_cast at e

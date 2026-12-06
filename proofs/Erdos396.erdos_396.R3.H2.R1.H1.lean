@@ -1,18 +1,10 @@
 import OMAReductions.R_Erdos396_erdos_396_R3_H2_R1
 
--- Step Erdos396.erdos_396.R3.H2.R1.H1: hypothesis H1 of reduction Erdos396.erdos_396.R3.H2.R1
--- Shorter proof (the first solve keeps its credit). Credit: @harrisonsmoove
--- If p^L divides n + 1, then for 1 <= j <= L also p^j divides n + 1, so n mod p^j = p^j - 1 >= p^j / 2; and j <= L < p^L <= n + 1, so every such j is counted.
-
+-- Credit: @DPS0340 for the original proof.
+-- Since n + 1 divides the central binomial coefficient, Kummer counts at least L carries.
 theorem OMA.solution : OMA.R_Erdos396_erdos_396_R3_H2_R1.H1 := by
-  intro p n L hp hn h
-  have h1 := Nat.le_of_dvd (by omega) h
-  have h2 := Nat.lt_pow_self (n := L) hp.one_lt
-  refine (by simp : L = (Finset.Icc 1 L).card).trans_le (Finset.card_le_card fun j hj => ?_)
-  simp only [Finset.mem_Icc, Finset.mem_filter, Finset.mem_Ico] at hj ⊢
-  have h3 := Nat.div_add_mod n (p ^ j)
-  have h4 := Nat.mod_lt n (pow_pos hp.pos j)
-  have h5 := Nat.one_lt_pow (by omega : j ≠ 0) hp.one_lt
-  have h6 : p ^ j ≤ n % p ^ j + 1 := Nat.le_of_dvd (Nat.succ_pos _) ((Nat.dvd_add_right (dvd_mul_right (p ^ j) (n / p ^ j))).1
-    (by rw [← add_assoc, h3]; exact (pow_dvd_pow p hj.2).trans h))
-  omega
+  intro p n L hp _ hd
+  have h := (hp.pow_dvd_iff_le_factorization (Nat.centralBinom_ne_zero n)).mp
+    (hd.trans (Nat.succ_dvd_centralBinom n))
+  simpa only [Nat.centralBinom_eq_two_mul_choose, two_mul,
+    Nat.factorization_choose' hp (Nat.lt_succ_of_le (Nat.log_le_self p (n+n)))] using h

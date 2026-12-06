@@ -70,7 +70,29 @@ const core = [
     id, title, source: e2.sources[si], kind: "unformalized", category: "unformalized", fields, tags, statement, ref, authors, fame, difficulty,
     area, decl: "", lean: "", module: "", file: "", line: 0, prize: null, erdos: null, erdosState: null, forumPosts: posts, license: e2.licenses[e2.sources[si]],
   })),
+  ...communityProposals().map((p) => formalized(p)),
 ];
+
+// Community proposals (content/proposals/<id>.json), merged after a community vote (tools/proposal_vote.py). They
+// start unformalized: a Lean statement (statements/<id>.lean, human-reviewed) makes them provable.
+function communityProposals() {
+  const dir = path.join(ROOT, "content", "proposals");
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort().flatMap((f) => {
+    let p;
+    try { p = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")); } catch { console.warn(`proposal ${f}: invalid JSON, skipped`); return []; }
+    if (!p || typeof p.id !== "string" || `${p.id}.json` !== f || typeof p.title !== "string" || typeof p.statement !== "string") return [];
+    const refs = (p.references ?? []).filter((u) => typeof u === "string" && u.startsWith("https://"));
+    const statement = `${p.statement.trim()}\n\n**Why it is open** (from the proposer): ${String(p.why_open ?? "").trim()}` +
+      (refs.length > 1 ? `\n\nReferences: ${refs.map((u, i) => `[${i + 1}](${u})`).join(" · ")}` : "");
+    return [{
+      id: p.id, title: p.title, source: "Community proposals", kind: "unformalized", category: "unformalized", fields: p.fields ?? [], tags: [],
+      statement, ref: refs[0] ?? null, authors: p.authors ?? [], fame: 40, difficulty: 60, area: "", decl: "", lean: "", module: "", file: "",
+      line: 0, prize: null, erdos: null, erdosState: null, forumPosts: 0, proposer: p.proposer,
+      license: `Proposed by @${p.proposer} and accepted by a community vote; text CC BY-SA 4.0`,
+    }];
+  });
+}
 
 // MathOverflow long tail (data/extra3.json.gz), minus questions already listed.
 const seen = new Set(core.map((p) => p.id));
@@ -88,7 +110,16 @@ for (let i = mo.length - 1; i >= 0; i--) if (statements[mo[i].id]) { const [p] =
 // content/open_review.json "known"; by the solved-elsewhere scan, data/settled_elsewhere.json; or marked solved in
 // data/status_overrides.json) is not an open problem: with a Lean statement it becomes a known result (formalize the
 // existing proof; work already merged on it keeps its page), without one it is not listed at all.
-const REVIEW_KNOWN = new Set(Object.keys(JSON.parse(fs.readFileSync(path.join(ROOT, "content", "open_review.json"), "utf8")).known ?? {}));
+const REVIEW_KNOWN = new Set([
+  ...Object.keys(JSON.parse(fs.readFileSync(path.join(ROOT, "content", "open_review.json"), "utf8")).known ?? {}),
+  // community votes (tools/review_vote.py), unless a maintainer confirmed the problem
+  ...(() => {
+    const f = path.join(ROOT, "content", "community_review.json");
+    if (!fs.existsSync(f)) return [];
+    const confirmed = JSON.parse(fs.readFileSync(path.join(ROOT, "content", "open_review.json"), "utf8")).confirmed ?? {};
+    return Object.keys(JSON.parse(fs.readFileSync(f, "utf8")).known ?? {}).filter((id) => !(id in confirmed));
+  })(),
+]);
 // data/settled_elsewhere.json plus one file per scan in data/settled_elsewhere/ (each {"entries": {id: {reason, source, ...}}}).
 const ELSEWHERE = Object.assign(
   {},
@@ -168,7 +199,10 @@ function texPlain(s) {
 // ---- cards.json ----------------------------------------------------------------------------------------
 const sources = Array.from(new Set(all.map((p) => p.source))).sort();
 const KINDS = ["open", "known", "warmup", "unformalized"];
-const MO_BUCKETS = Math.max(1, Math.ceil(mo.length / 20));
+// From the MathOverflow dump, not from the questions still listed: a question that moves to the core tables (its
+// statement merged) must not change the bucket count, or every bucket row changes and the incremental D1 import
+// (scripts/d1sync.mjs) rewrites all of them. Buckets hold a little under 20 questions as questions move out.
+const MO_BUCKETS = Math.max(1, Math.ceil(e3.rows.length / 20));
 // id, title, source index, kind index, fields, tags, difficulty, fame, prize, forumPosts, erdos, decl, shard (0 core, 1 MathOverflow)
 // Statement excerpts are not kept in memory: list pages read them from D1 for the rows they show.
 const rows = all.map((p) => [
@@ -179,6 +213,15 @@ fs.mkdirSync(path.join(ROOT, "data", "gen"), { recursive: true });
 fs.writeFileSync(path.join(ROOT, "data", "gen", "cards.json"), JSON.stringify({
   meta: { ...catalog.meta, extra: extra.meta, extra2: e2.meta, extra3: e3.meta, moBuckets: MO_BUCKETS }, sources, kinds: KINDS, rows,
 }));
+
+// ---- variant_states.json ------------------------------------------------------------------------------
+// The erdosproblems.com state of every variant (formal-conjectures ".variants." ids) that has one: all /solved and
+// /api/solved need from D1 for their "variant of" note (lib/outcome.ts variantNote). Read from D1 per render it cost
+// up to 800 ms of every render (thousands of full records, statements and Lean included) and the note was dropped
+// whenever D1 was slow; kept in memory it is ~70 KB. Same values as the erdosState of the D1 rows (DETAIL below).
+const variantStates = {};
+for (const p of core) if (/\.variants?\./.test(p.id) && p.erdosState) variantStates[p.id] = p.erdosState;
+fs.writeFileSync(path.join(ROOT, "data", "gen", "variant_states.json"), JSON.stringify(variantStates));
 
 // ---- public/map-data.json (static: the map's layout never depends on live data) -----------------------
 const solvedNow = new Set(overrides.filter((o) => o.status === "solved").map((o) => o.id));

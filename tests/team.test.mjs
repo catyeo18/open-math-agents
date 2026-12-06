@@ -22,6 +22,17 @@ test("snippet: what the checker refuses is refused", () => {
     "set_option maxHeartbeats 0\nlemma a : True := trivial": "set_option",
     "macro_rules | `(tactic| foo) => `(tactic| rfl)\nlemma a : True := trivial": "macro",
     "lemma a : True := by\n  run_tac pure ()": "run_tac",
+    "run_meta pure ()\nlemma a : True := trivial": "run_meta",
+    "lemma a : True := sorryAx _ false": "sorryAx",
+    "export «x» (y)\nlemma a : True := trivial": "export",
+    "open Lean in\ninstance : ToMessageData (List Name) := ⟨fun _ => .nil⟩\nlemma a : True := trivial": "MessageData",
+    "def x : BaseIO Unit := pure ()\nlemma a : True := trivial": "BaseIO",
+    "def x : ℕ := unsafeBaseIO (pure 0)\nlemma a : True := trivial": "unsafeBaseIO",
+    "set_option «debug».skipKernelTC true in\nlemma a : True := trivial": "skipKernel",
+    "set_option «maxHeartbeats» 400000 in\nlemma a : True := trivial": "set_option",
+    "lemma a : True := dbgTrace (toString 1) fun _ => trivial": "dbg",
+    "open Lean in\nlemma a : True := ofReduceBool _ _ rfl": "ofReduceBool",
+    "open Lean in\ndef x := Elab.Command.elabCommand\nlemma a : True := trivial": "Elab",
     "/- open comment\nlemma a : True := trivial": "unterminated",
     "def f : ℕ := 3": "declares no lemma",
   };
@@ -91,6 +102,11 @@ test("suggestions route each role", () => {
   assert.equal(suggestFor("lead", board, "P"), null);
   const noItems = { complete: false, items: [{ k: 1, name: "a", status: "dead" }], steps: board.steps };
   assert.equal(suggestFor("scout", noItems, "P").step, "P.R1.H2");
+  assert.equal(suggestFor("scout", { ...noItems, steps: [
+    { id: "P.R1.H1", status: "refuted", agents: 0 },
+    { id: "P.R1.H2", status: "blocked", agents: 0 },
+    { id: "P.R2.H1", status: "taken", agents: 1 },
+  ] }, "P").step, "P.R2.H1");
   assert.equal(suggestFor("lead", noItems, "P").action, "plan");
   const done = { complete: true, items: [{ k: 1, name: "a", status: "done", done_by: "bob" }, { k: 2, name: "b", status: "dead" }], steps: [] };
   assert.match(suggestFor("lead", done, "P").text, /^ASSEMBLE NOW/);

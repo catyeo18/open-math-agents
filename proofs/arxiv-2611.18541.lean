@@ -1,3015 +1,2311 @@
 import OMAStatements.S_arxiv_2611_18541
 
 /-!
-Proof of `arxiv-2611.18541` (Dean's problem, Theorem H of DeMeo and Freese):
-No free lattice contains an infinite strictly ascending chain of sublattices isomorphic to FL(3).
+# Proof of Dean's problem (arXiv:2611.18541, Theorem H of DeMeo and Freese)
 
-Outline:
-1. Build Whitman's concrete free lattice `FL X` with Whitman's condition `(W)`, order duality,
-   and universal isomorphisms `orderIsoFLSame` / `orderIsoFLZero`.
-2. Define minimal-size terms `ml`, canonical join/meet representations, and canonical depth `cd`,
-   proving Canonical Joinand/Meetand Preservation, `cd w ≤ cd (e w)` for all embeddings, and
-   finiteness of `{w : FL (Fin 3) | cd w ≤ D}`.
-3. Extract from an infinite ascending chain a coherent triple of proper self-embeddings
-   `Θ₀, Θ₁, Θ₂ : Emb (Fin 3) (Fin 3)` with `Θ₁ ∘ Θ₀ = Θ₀` and `Θ₂ ∘ Θ₁ = Θ₁`.
-4. Prove Whitman prime interval splitting, classify `cd v = 1`, and show every proper
-   self-embedding fixing a copy of `FL(3)` has a positive power lying above or below `id`.
-5. Prove the 11-element upper filter bound `↑bot3 = S11`, showing a self-embedding strictly
-   above `id` on all 3 generators fixes at most 11 elements, while no proper monotone
-   self-embedding can fix 2 generators; hence `Ψ₁` and `Ψ₂` both fix the same generator `z`
-   and move the other two strictly.
-6. Prove `Fix(Ψ₂) ⊆ ↑(z ⊓ (x ⊔ y))` (or dual), contradicting that no free generating triple
-   containing `z` can lie above `z ⊓ (x ⊔ y)`.
+No free lattice contains an infinite strictly ascending chain of sublattices
+isomorphic to the free lattice on three generators.
+
+We build the syntactic free lattice via Whitman's relation, prove Whitman's
+condition, generator primality, duality, canonical join/meet decompositions,
+FJN Lemma 9.13, non-decreasing complexity under embeddings (Theorem B), and
+finiteness of bounded-complexity sets. An ascending chain of copies of FL(3)
+yields by two-step pigeonhole a coherent triple of proper self-embeddings of
+FL(3), which is ruled out by showing the middle link fixes a generator
+(Theorem E, via the 11-element fixed set of strictly inflationary maps) and
+the top link then forces an impossible inequality (Lemma 5 and Theorem G).
 -/
 
-open OMA.S_arxiv_2611_18541
-
-namespace Arxiv261118541
+namespace OMA.DeansProblem
 
 universe u v w
 
-section FreeLattice
-
-inductive Term (X : Type v) : Type v
+/-- Formal lattice terms over a type of generators `X`. -/
+inductive Term (X : Type u) : Type u
   | var : X → Term X
   | sup : Term X → Term X → Term X
   | inf : Term X → Term X → Term X
 
 namespace Term
 
-def size {X : Type v} : Term X → ℕ
+def size {X : Type u} : Term X → ℕ
   | var _ => 1
-  | sup s t => s.size + t.size + 1
-  | inf s t => s.size + t.size + 1
+  | sup a b => a.size + b.size + 1
+  | inf a b => a.size + b.size + 1
 
-lemma size_pos {X : Type v} (t : Term X) : 0 < t.size := by
-  cases t <;> simp [size]
-
-def dual {X : Type v} : Term X → Term X
-  | var x => var x
-  | sup s t => inf s.dual t.dual
-  | inf s t => sup s.dual t.dual
-
-@[simp] lemma dual_dual {X : Type v} (t : Term X) : t.dual.dual = t := by
-  induction t with
-  | var _ => rfl
-  | sup _ _ ih1 ih2 => simp [dual, ih1, ih2]
-  | inf _ _ ih1 ih2 => simp [dual, ih1, ih2]
-
-@[simp] lemma size_dual {X : Type v} (t : Term X) : t.dual.size = t.size := by
-  induction t with
-  | var _ => rfl
-  | sup _ _ ih1 ih2 => simp [dual, size, ih1, ih2]
-  | inf _ _ ih1 ih2 => simp [dual, size, ih1, ih2]
-
-def eval {X : Type v} {A : Type u} [Lattice A] (f : X → A) : Term X → A
+def eval {X : Type u} {A : Type w} [Lattice A] (f : X → A) : Term X → A
   | var x => f x
-  | sup s t => eval f s ⊔ eval f t
-  | inf s t => eval f s ⊓ eval f t
+  | sup a b => eval f a ⊔ eval f b
+  | inf a b => eval f a ⊓ eval f b
 
-/-- Whitman's preorder on lattice terms. -/
-def le {X : Type v} : Term X → Term X → Prop
-  | sup s₁ s₂, t => le s₁ t ∧ le s₂ t
-  | var x, inf t₁ t₂ => le (var x) t₁ ∧ le (var x) t₂
-  | inf s₁ s₂, inf t₁ t₂ => le (inf s₁ s₂) t₁ ∧ le (inf s₁ s₂) t₂
-  | var x, var y => x = y
-  | var x, sup t₁ t₂ => le (var x) t₁ ∨ le (var x) t₂
-  | inf s₁ s₂, var y => le s₁ (var y) ∨ le s₂ (var y)
-  | inf s₁ s₂, sup t₁ t₂ =>
-      le s₁ (sup t₁ t₂) ∨ le s₂ (sup t₁ t₂) ∨ le (inf s₁ s₂) t₁ ∨ le (inf s₁ s₂) t₂
-termination_by s t => s.size + t.size
-decreasing_by all_goals (simp only [size]; omega)
+def dual {X : Type u} : Term X → Term X
+  | var x => var x
+  | sup a b => inf a.dual b.dual
+  | inf a b => sup a.dual b.dual
 
-@[simp] lemma le_sup_left_iff {X : Type v} (s₁ s₂ t : Term X) :
-    le (sup s₁ s₂) t ↔ le s₁ t ∧ le s₂ t := by
-  rw [le]
+@[simp] lemma dual_dual {X : Type u} : ∀ t : Term X, t.dual.dual = t
+  | var _ => rfl
+  | sup a b => by simp [dual, dual_dual a, dual_dual b]
+  | inf a b => by simp [dual, dual_dual a, dual_dual b]
 
-@[simp] lemma le_inf_right_iff {X : Type v} (s t₁ t₂ : Term X) :
-    le s (inf t₁ t₂) ↔ le s t₁ ∧ le s t₂ := by
-  cases s with
-  | var x => rw [le]
-  | inf a b => rw [le]
-  | sup a b =>
-      rw [le_sup_left_iff, le_inf_right_iff a, le_inf_right_iff b,
-          le_sup_left_iff, le_sup_left_iff]
-      tauto
-termination_by s.size
-decreasing_by all_goals (simp only [size]; omega)
+@[simp] lemma size_dual {X : Type u} : ∀ t : Term X, t.dual.size = t.size
+  | var _ => rfl
+  | sup a b => by simp [dual, size, size_dual a, size_dual b]
+  | inf a b => by simp [dual, size, size_dual a, size_dual b]
 
-lemma le_sup_right_of_left {X : Type v} {s t₁ t₂ : Term X} (h : le s t₁) :
-    le s (sup t₁ t₂) := by
-  match s with
-  | var x => rw [le]; exact Or.inl h
-  | inf a b => rw [le]; exact Or.inr (Or.inr (Or.inl h))
-  | sup a b =>
-      rw [le_sup_left_iff] at h ⊢
-      exact ⟨le_sup_right_of_left h.1, le_sup_right_of_left h.2⟩
-termination_by s.size
-decreasing_by all_goals (simp only [size]; omega)
+/-- Whitman's order relation on formal lattice terms. -/
+inductive wle {X : Type u} : Term X → Term X → Prop
+  | var_refl (x : X) : wle (var x) (var x)
+  | sup_left {s₁ s₂ t} : wle s₁ t → wle s₂ t → wle (sup s₁ s₂) t
+  | inf_right {s t₁ t₂} : wle s t₁ → wle s t₂ → wle s (inf t₁ t₂)
+  | sup_right_left {s t₁ t₂} : wle s t₁ → wle s (sup t₁ t₂)
+  | sup_right_right {s t₁ t₂} : wle s t₂ → wle s (sup t₁ t₂)
+  | inf_left_left {s₁ s₂ t} : wle s₁ t → wle (inf s₁ s₂) t
+  | inf_left_right {s₁ s₂ t} : wle s₂ t → wle (inf s₁ s₂) t
 
-lemma le_sup_right_of_right {X : Type v} {s t₁ t₂ : Term X} (h : le s t₂) :
-    le s (sup t₁ t₂) := by
-  match s with
-  | var x => rw [le]; exact Or.inr h
-  | inf a b => rw [le]; exact Or.inr (Or.inr (Or.inr h))
-  | sup a b =>
-      rw [le_sup_left_iff] at h ⊢
-      exact ⟨le_sup_right_of_right h.1, le_sup_right_of_right h.2⟩
-termination_by s.size
-decreasing_by all_goals (simp only [size]; omega)
+lemma wle_refl {X : Type u} : ∀ t : Term X, wle t t
+  | var x => .var_refl x
+  | sup a b => .sup_left (.sup_right_left (wle_refl a)) (.sup_right_right (wle_refl b))
+  | inf a b => .inf_right (.inf_left_left (wle_refl a)) (.inf_left_right (wle_refl b))
 
-lemma le_inf_left_of_left {X : Type v} {s₁ s₂ t : Term X} (h : le s₁ t) :
-    le (inf s₁ s₂) t := by
-  match t with
-  | var y => rw [le]; exact Or.inl h
-  | sup a b => rw [le]; exact Or.inl h
-  | inf a b =>
-      rw [le_inf_right_iff] at h ⊢
-      exact ⟨le_inf_left_of_left h.1, le_inf_left_of_left h.2⟩
-termination_by t.size
-decreasing_by all_goals (simp only [size]; omega)
+lemma wle_trans_aux {X : Type u} :
+    ∀ n : ℕ, ∀ {r s t : Term X}, r.size + s.size + t.size ≤ n → wle r s → wle s t → wle r t
+  | 0, r, _, _, h, _, _ => by cases r <;> simp [size] at h
+  | n + 1, r, s, t, h, h1, h2 => by
+    have ih := fun {a b c : Term X} (hsz : a.size + b.size + c.size ≤ n) =>
+      wle_trans_aux n (r := a) (s := b) (t := c) hsz
+    cases h1 with
+    | var_refl => exact h2
+    | sup_left h1a h1b =>
+      exact .sup_left (ih (by simp [size] at h ⊢; omega) h1a h2)
+                      (ih (by simp [size] at h ⊢; omega) h1b h2)
+    | inf_left_left h1a =>
+      exact .inf_left_left (ih (by simp [size] at h ⊢; omega) h1a h2)
+    | inf_left_right h1b =>
+      exact .inf_left_right (ih (by simp [size] at h ⊢; omega) h1b h2)
+    | sup_right_left h1a =>
+      cases h2 with
+      | sup_left h2a _ => exact ih (by simp [size] at h ⊢; omega) h1a h2a
+      | inf_right h2a h2b =>
+        exact .inf_right (ih (by simp [size] at h ⊢; omega) (.sup_right_left h1a) h2a)
+                         (ih (by simp [size] at h ⊢; omega) (.sup_right_left h1a) h2b)
+      | sup_right_left h2a =>
+        exact .sup_right_left (ih (by simp [size] at h ⊢; omega) (.sup_right_left h1a) h2a)
+      | sup_right_right h2b =>
+        exact .sup_right_right (ih (by simp [size] at h ⊢; omega) (.sup_right_left h1a) h2b)
+    | sup_right_right h1b =>
+      cases h2 with
+      | sup_left _ h2b => exact ih (by simp [size] at h ⊢; omega) h1b h2b
+      | inf_right h2a h2b =>
+        exact .inf_right (ih (by simp [size] at h ⊢; omega) (.sup_right_right h1b) h2a)
+                         (ih (by simp [size] at h ⊢; omega) (.sup_right_right h1b) h2b)
+      | sup_right_left h2a =>
+        exact .sup_right_left (ih (by simp [size] at h ⊢; omega) (.sup_right_right h1b) h2a)
+      | sup_right_right h2b =>
+        exact .sup_right_right (ih (by simp [size] at h ⊢; omega) (.sup_right_right h1b) h2b)
+    | inf_right h1a h1b =>
+      cases h2 with
+      | inf_left_left h2a => exact ih (by simp [size] at h ⊢; omega) h1a h2a
+      | inf_left_right h2b => exact ih (by simp [size] at h ⊢; omega) h1b h2b
+      | inf_right h2a h2b =>
+        exact .inf_right (ih (by simp [size] at h ⊢; omega) (.inf_right h1a h1b) h2a)
+                         (ih (by simp [size] at h ⊢; omega) (.inf_right h1a h1b) h2b)
+      | sup_right_left h2a =>
+        exact .sup_right_left (ih (by simp [size] at h ⊢; omega) (.inf_right h1a h1b) h2a)
+      | sup_right_right h2b =>
+        exact .sup_right_right (ih (by simp [size] at h ⊢; omega) (.inf_right h1a h1b) h2b)
 
-lemma le_inf_left_of_right {X : Type v} {s₁ s₂ t : Term X} (h : le s₂ t) :
-    le (inf s₁ s₂) t := by
-  match t with
-  | var y => rw [le]; exact Or.inr h
-  | sup a b => rw [le]; exact Or.inr (Or.inl h)
-  | inf a b =>
-      rw [le_inf_right_iff] at h ⊢
-      exact ⟨le_inf_left_of_right h.1, le_inf_left_of_right h.2⟩
-termination_by t.size
-decreasing_by all_goals (simp only [size]; omega)
+lemma wle_trans {X : Type u} {r s t : Term X} (h1 : wle r s) (h2 : wle s t) : wle r t :=
+  wle_trans_aux (r.size + s.size + t.size) le_rfl h1 h2
 
-lemma le_refl {X : Type v} (t : Term X) : le t t := by
-  induction t with
-  | var x => rw [le]
-  | sup s t ihs iht =>
-      rw [le_sup_left_iff]
-      exact ⟨le_sup_right_of_left ihs, le_sup_right_of_right iht⟩
-  | inf s t ihs iht =>
-      rw [le_inf_right_iff]
-      exact ⟨le_inf_left_of_left ihs, le_inf_left_of_right iht⟩
+lemma wle_eval {X : Type u} {A : Type w} [Lattice A] (f : X → A) {s t : Term X}
+    (h : wle s t) : eval f s ≤ eval f t := by
+  induction h with
+  | var_refl => exact le_rfl
+  | sup_left _ _ ih1 ih2 => exact sup_le ih1 ih2
+  | inf_right _ _ ih1 ih2 => exact le_inf ih1 ih2
+  | sup_right_left _ ih => exact le_sup_of_le_left ih
+  | sup_right_right _ ih => exact le_sup_of_le_right ih
+  | inf_left_left _ ih => exact inf_le_of_left_le ih
+  | inf_left_right _ ih => exact inf_le_of_right_le ih
 
-lemma le_trans {X : Type v} {a b c : Term X} (h1 : le a b) (h2 : le b c) : le a c := by
-  match a, b, c with
-  | sup a₁ a₂, b, c =>
-      rw [le_sup_left_iff] at h1 ⊢
-      exact ⟨le_trans h1.1 h2, le_trans h1.2 h2⟩
-  | a, b, inf c₁ c₂ =>
-      rw [le_inf_right_iff] at h2 ⊢
-      exact ⟨le_trans h1 h2.1, le_trans h1 h2.2⟩
-  | var x, var y, var z =>
-      rw [le] at h1; subst h1; exact h2
-  | var x, var y, sup c₁ c₂ =>
-      rw [le] at h1; subst h1; exact h2
-  | inf a₁ a₂, var y, var z =>
-      rw [le] at h1
-      rcases h1 with h | h
-      · exact le_inf_left_of_left (le_trans h h2)
-      · exact le_inf_left_of_right (le_trans h h2)
-  | inf a₁ a₂, var y, sup c₁ c₂ =>
-      rw [le] at h1
-      rcases h1 with h | h
-      · exact le_inf_left_of_left (le_trans h h2)
-      · exact le_inf_left_of_right (le_trans h h2)
-  | var x, sup b₁ b₂, var z =>
-      rw [le] at h1; rw [le_sup_left_iff] at h2
-      rcases h1 with h | h
-      · exact le_trans h h2.1
-      · exact le_trans h h2.2
-  | var x, sup b₁ b₂, sup c₁ c₂ =>
-      rw [le] at h1; rw [le_sup_left_iff] at h2
-      rcases h1 with h | h
-      · exact le_trans h h2.1
-      · exact le_trans h h2.2
-  | inf a₁ a₂, sup b₁ b₂, var z =>
-      rw [le] at h1; rw [le_sup_left_iff] at h2
-      rcases h1 with h | h | h | h
-      · exact le_inf_left_of_left (le_trans h ((le_sup_left_iff b₁ b₂ _).mpr h2))
-      · exact le_inf_left_of_right (le_trans h ((le_sup_left_iff b₁ b₂ _).mpr h2))
-      · exact le_trans h h2.1
-      · exact le_trans h h2.2
-  | inf a₁ a₂, sup b₁ b₂, sup c₁ c₂ =>
-      rw [le] at h1; rw [le_sup_left_iff] at h2
-      rcases h1 with h | h | h | h
-      · exact le_inf_left_of_left (le_trans h ((le_sup_left_iff b₁ b₂ _).mpr h2))
-      · exact le_inf_left_of_right (le_trans h ((le_sup_left_iff b₁ b₂ _).mpr h2))
-      · exact le_trans h h2.1
-      · exact le_trans h h2.2
-  | var x, inf b₁ b₂, var z =>
-      rw [le_inf_right_iff] at h1; rw [le] at h2
-      rcases h2 with h | h
-      · exact le_trans h1.1 h
-      · exact le_trans h1.2 h
-  | inf a₁ a₂, inf b₁ b₂, var z =>
-      rw [le_inf_right_iff] at h1; rw [le] at h2
-      rcases h2 with h | h
-      · exact le_trans h1.1 h
-      · exact le_trans h1.2 h
-  | var x, inf b₁ b₂, sup c₁ c₂ =>
-      rw [le_inf_right_iff] at h1; rw [le] at h2
-      rcases h2 with h | h | h | h
-      · exact le_trans h1.1 h
-      · exact le_trans h1.2 h
-      · exact le_sup_right_of_left (le_trans ((le_inf_right_iff _ b₁ b₂).mpr h1) h)
-      · exact le_sup_right_of_right (le_trans ((le_inf_right_iff _ b₁ b₂).mpr h1) h)
-  | inf a₁ a₂, inf b₁ b₂, sup c₁ c₂ =>
-      rw [le_inf_right_iff] at h1; rw [le] at h2
-      rcases h2 with h | h | h | h
-      · exact le_trans h1.1 h
-      · exact le_trans h1.2 h
-      · exact le_sup_right_of_left (le_trans ((le_inf_right_iff _ b₁ b₂).mpr h1) h)
-      · exact le_sup_right_of_right (le_trans ((le_inf_right_iff _ b₁ b₂).mpr h1) h)
-termination_by a.size + b.size + c.size
-decreasing_by all_goals (simp only [size]; omega)
+lemma wle_dual {X : Type u} {s t : Term X} (h : wle s t) : wle t.dual s.dual := by
+  induction h with
+  | var_refl x => exact .var_refl x
+  | sup_left _ _ ih1 ih2 => exact .inf_right ih1 ih2
+  | inf_right _ _ ih1 ih2 => exact .sup_left ih1 ih2
+  | sup_right_left _ ih => exact .inf_left_left ih
+  | sup_right_right _ ih => exact .inf_left_right ih
+  | inf_left_left _ ih => exact .sup_right_left ih
+  | inf_left_right _ ih => exact .sup_right_right ih
 
-lemma le_dual_iff {X : Type v} (s t : Term X) : le s t ↔ le t.dual s.dual := by
-  match s, t with
-  | sup s₁ s₂, t =>
-      simp only [dual, le_sup_left_iff, le_inf_right_iff]
-      rw [le_dual_iff s₁ t, le_dual_iff s₂ t]
-  | var x, var y => simp [dual, le, eq_comm]
-  | var x, inf t₁ t₂ =>
-      simp only [dual, le_inf_right_iff, le_sup_left_iff]
-      rw [le_dual_iff (var x) t₁, le_dual_iff (var x) t₂]; rfl
-  | var x, sup t₁ t₂ =>
-      simp only [dual]
-      rw [le, le]
-      rw [le_dual_iff (var x) t₁, le_dual_iff (var x) t₂]; rfl
-  | inf s₁ s₂, var y =>
-      simp only [dual]
-      rw [le, le]
-      rw [le_dual_iff s₁ (var y), le_dual_iff s₂ (var y)]; rfl
-  | inf s₁ s₂, inf t₁ t₂ =>
-      simp only [dual, le_inf_right_iff, le_sup_left_iff]
-      rw [le_dual_iff (inf s₁ s₂) t₁, le_dual_iff (inf s₁ s₂) t₂]; rfl
-  | inf s₁ s₂, sup t₁ t₂ =>
-      simp only [dual]
-      rw [le, le]
-      rw [le_dual_iff s₁ (sup t₁ t₂), le_dual_iff s₂ (sup t₁ t₂),
-          le_dual_iff (inf s₁ s₂) t₁, le_dual_iff (inf s₁ s₂) t₂]
-      simp only [dual]
-      tauto
-termination_by s.size + t.size
-decreasing_by all_goals (simp only [size]; omega)
+lemma wle_var_var {X : Type u} {x y : X} (h : wle (var x) (var y)) : x = y := by
+  cases h; rfl
 
-lemma eval_mono {X : Type v} {A : Type u} [Lattice A] (f : X → A) {s t : Term X}
-    (h : le s t) : eval f s ≤ eval f t := by
-  match s, t with
-  | sup s₁ s₂, t =>
-      rw [le_sup_left_iff] at h
-      exact sup_le (eval_mono f h.1) (eval_mono f h.2)
-  | var x, var y => rw [le] at h; subst h; exact le_rfl
-  | var x, inf t₁ t₂ =>
-      rw [le_inf_right_iff] at h
-      exact le_inf (eval_mono f h.1) (eval_mono f h.2)
-  | var x, sup t₁ t₂ =>
-      rw [le] at h
-      rcases h with h | h
-      · exact (eval_mono f h).trans le_sup_left
-      · exact (eval_mono f h).trans le_sup_right
-  | inf s₁ s₂, var y =>
-      rw [le] at h
-      rcases h with h | h
-      · exact inf_le_left.trans (eval_mono f h)
-      · exact inf_le_right.trans (eval_mono f h)
-  | inf s₁ s₂, inf t₁ t₂ =>
-      rw [le_inf_right_iff] at h
-      exact le_inf (eval_mono f h.1) (eval_mono f h.2)
-  | inf s₁ s₂, sup t₁ t₂ =>
-      rw [le] at h
-      rcases h with h | h | h | h
-      · exact inf_le_left.trans (eval_mono f h)
-      · exact inf_le_right.trans (eval_mono f h)
-      · exact (eval_mono f h).trans le_sup_left
-      · exact (eval_mono f h).trans le_sup_right
-termination_by s.size + t.size
-decreasing_by all_goals (simp only [size]; omega)
+lemma wle_var_sup {X : Type u} {x : X} {t₁ t₂ : Term X}
+    (h : wle (var x) (sup t₁ t₂)) : wle (var x) t₁ ∨ wle (var x) t₂ := by
+  cases h with
+  | sup_right_left h1 => exact Or.inl h1
+  | sup_right_right h2 => exact Or.inr h2
 
-instance instPreorder (X : Type v) : Preorder (Term X) where
-  le := Term.le
-  le_refl := Term.le_refl
-  le_trans := fun _ _ _ => Term.le_trans
+lemma wle_inf_var {X : Type u} {s₁ s₂ : Term X} {x : X}
+    (h : wle (inf s₁ s₂) (var x)) : wle s₁ (var x) ∨ wle s₂ (var x) := by
+  cases h with
+  | inf_left_left h1 => exact Or.inl h1
+  | inf_left_right h2 => exact Or.inr h2
 
-def flattenSup {X : Type v} : Term X → List (Term X)
-  | sup s t => flattenSup s ++ flattenSup t
-  | t => [t]
+lemma wle_inf_sup {X : Type u} {s₁ s₂ t₁ t₂ : Term X}
+    (h : wle (inf s₁ s₂) (sup t₁ t₂)) :
+    wle s₁ (sup t₁ t₂) ∨ wle s₂ (sup t₁ t₂) ∨ wle (inf s₁ s₂) t₁ ∨ wle (inf s₁ s₂) t₂ := by
+  cases h with
+  | inf_left_left h1 => exact Or.inl h1
+  | inf_left_right h2 => exact Or.inr (Or.inl h2)
+  | sup_right_left h3 => exact Or.inr (Or.inr (Or.inl h3))
+  | sup_right_right h4 => exact Or.inr (Or.inr (Or.inr h4))
 
-def flattenInf {X : Type v} : Term X → List (Term X)
-  | inf s t => flattenInf s ++ flattenInf t
-  | t => [t]
-
-lemma flattenSup_ne_nil {X : Type v} (t : Term X) : t.flattenSup ≠ [] := by
-  induction t with
-  | var _ => simp [flattenSup]
-  | inf _ _ => simp [flattenSup]
-  | sup s _ ihs _ => simp [flattenSup, ihs]
-
-lemma flattenInf_ne_nil {X : Type v} (t : Term X) : t.flattenInf ≠ [] := by
-  induction t with
-  | var _ => simp [flattenInf]
-  | sup _ _ => simp [flattenInf]
-  | inf s _ ihs _ => simp [flattenInf, ihs]
-
-lemma flattenSup_not_sup {X : Type v} {t s : Term X} (hs : s ∈ t.flattenSup) :
-    ∀ a b, s ≠ sup a b := by
-  induction t with
-  | var _ => simp [flattenSup] at hs; subst hs; intro a b h; cases h
-  | inf _ _ => simp [flattenSup] at hs; subst hs; intro a b h; cases h
-  | sup t₁ t₂ ih1 ih2 =>
-      simp only [flattenSup, List.mem_append] at hs
-      rcases hs with h | h
-      · exact ih1 h
-      · exact ih2 h
-
-lemma flattenSup_size_sum {X : Type v} (t : Term X) :
-    (t.flattenSup.map size).sum + t.flattenSup.length = t.size + 1 := by
-  induction t with
-  | var _ => simp [flattenSup, size]
-  | inf _ _ => simp [flattenSup, size]
-  | sup s t ihs iht =>
-      simp only [flattenSup, List.map_append, List.sum_append, List.length_append, size]
-      omega
-
-lemma flattenInf_size_sum {X : Type v} (t : Term X) :
-    (t.flattenInf.map size).sum + t.flattenInf.length = t.size + 1 := by
-  induction t with
-  | var _ => simp [flattenInf, size]
-  | sup _ _ => simp [flattenInf, size]
-  | inf s t ihs iht =>
-      simp only [flattenInf, List.map_append, List.sum_append, List.length_append, size]
-      omega
-
-def joinList {X : Type v} : (l : List (Term X)) → l ≠ [] → Term X
-  | [a], _ => a
-  | a :: b :: rest, _ => sup a (joinList (b :: rest) (List.cons_ne_nil _ _))
-
-lemma size_joinList {X : Type v} (l : List (Term X)) (hl : l ≠ []) :
-    (joinList l hl).size + 1 = (l.map size).sum + l.length := by
-  match l with
-  | [a] => simp [joinList]
-  | a :: b :: rest =>
-      have ih := size_joinList (b :: rest) (List.cons_ne_nil _ _)
-      simp only [joinList, size, List.map_cons, List.sum_cons, List.length_cons] at ih ⊢
-      omega
+def weqSetoid (X : Type u) : Setoid (Term X) where
+  r s t := wle s t ∧ wle t s
+  iseqv :=
+    { refl := fun t => ⟨wle_refl t, wle_refl t⟩
+      symm := fun h => ⟨h.2, h.1⟩
+      trans := fun h1 h2 => ⟨wle_trans h1.1 h2.1, wle_trans h2.2 h1.2⟩ }
 
 end Term
 
-def FL (X : Type v) : Type v := Antisymmetrization (Term X) (· ≤ ·)
+/-- The syntactic free lattice on `X`, as the quotient of formal terms by Whitman equivalence. -/
+def FL (X : Type u) : Type u := Quotient (Term.weqSetoid X)
 
 namespace FL
 
-def mk {X : Type v} : Term X → FL X := toAntisymmetrization (· ≤ ·)
+def mk {X : Type u} (t : Term X) : FL X := Quotient.mk (Term.weqSetoid X) t
 
-def gen {X : Type v} (x : X) : FL X := mk (Term.var x)
+def gen {X : Type u} (x : X) : FL X := mk (Term.var x)
 
-instance instLattice (X : Type v) : Lattice (FL X) :=
-  { (inferInstance : PartialOrder (Antisymmetrization (Term X) (· ≤ ·))) with
-    sup := Quotient.lift₂ (fun s t => mk (Term.sup s t)) (by
-      intro a₁ b₁ a₂ b₂ h₁ h₂
-      change toAntisymmetrization (· ≤ ·) (Term.sup a₁ b₁) = toAntisymmetrization (· ≤ ·) (Term.sup a₂ b₂)
-      rw [le_antisymm_iff]
-      change Term.le (Term.sup a₁ b₁) (Term.sup a₂ b₂) ∧ Term.le (Term.sup a₂ b₂) (Term.sup a₁ b₁)
-      rw [Term.le_sup_left_iff, Term.le_sup_left_iff]
-      exact ⟨⟨Term.le_sup_right_of_left h₁.1, Term.le_sup_right_of_right h₂.1⟩,
-             ⟨Term.le_sup_right_of_left h₁.2, Term.le_sup_right_of_right h₂.2⟩⟩)
-    le_sup_left := fun a b => by
-      refine Quotient.inductionOn₂ a b fun s t => ?_
-      exact Term.le_sup_right_of_left (Term.le_refl s)
-    le_sup_right := fun a b => by
-      refine Quotient.inductionOn₂ a b fun s t => ?_
-      exact Term.le_sup_right_of_right (Term.le_refl t)
-    sup_le := fun a b c => by
-      refine Quotient.inductionOn₃ a b c fun s t r h1 h2 => ?_
-      exact (Term.le_sup_left_iff s t r).mpr ⟨h1, h2⟩
-    inf := Quotient.lift₂ (fun s t => mk (Term.inf s t)) (by
-      intro a₁ b₁ a₂ b₂ h₁ h₂
-      change toAntisymmetrization (· ≤ ·) (Term.inf a₁ b₁) = toAntisymmetrization (· ≤ ·) (Term.inf a₂ b₂)
-      rw [le_antisymm_iff]
-      change Term.le (Term.inf a₁ b₁) (Term.inf a₂ b₂) ∧ Term.le (Term.inf a₂ b₂) (Term.inf a₁ b₁)
-      rw [Term.le_inf_right_iff, Term.le_inf_right_iff]
-      exact ⟨⟨Term.le_inf_left_of_left h₁.1, Term.le_inf_left_of_right h₂.1⟩,
-             ⟨Term.le_inf_left_of_left h₁.2, Term.le_inf_left_of_right h₂.2⟩⟩)
-    inf_le_left := fun a b => by
-      refine Quotient.inductionOn₂ a b fun s t => ?_
-      exact Term.le_inf_left_of_left (Term.le_refl s)
-    inf_le_right := fun a b => by
-      refine Quotient.inductionOn₂ a b fun s t => ?_
-      exact Term.le_inf_left_of_right (Term.le_refl t)
-    le_inf := fun a b c => by
-      refine Quotient.inductionOn₃ a b c fun s t r h1 h2 => ?_
-      exact (Term.le_inf_right_iff s t r).mpr ⟨h1, h2⟩ }
+lemma ind {X : Type u} {P : FL X → Prop} (h : ∀ t : Term X, P (mk t)) (w : FL X) : P w :=
+  Quotient.inductionOn w h
 
-lemma mk_le_mk {X : Type v} {s t : Term X} : mk s ≤ mk t ↔ Term.le s t :=
-  Iff.rfl
+lemma ind₂ {X : Type u} {P : FL X → FL X → Prop}
+    (h : ∀ s t : Term X, P (mk s) (mk t)) (a b : FL X) : P a b :=
+  Quotient.inductionOn₂ a b h
 
-lemma mk_eq_mk {X : Type v} {s t : Term X} : mk s = mk t ↔ Term.le s t ∧ Term.le t s :=
-  le_antisymm_iff
+lemma ind₃ {X : Type u} {P : FL X → FL X → FL X → Prop}
+    (h : ∀ r s t : Term X, P (mk r) (mk s) (mk t)) (a b c : FL X) : P a b c :=
+  Quotient.inductionOn₃ a b c h
 
-@[simp] lemma mk_sup {X : Type v} (s t : Term X) : mk (Term.sup s t) = mk s ⊔ mk t := rfl
-@[simp] lemma mk_inf {X : Type v} (s t : Term X) : mk (Term.inf s t) = mk s ⊓ mk t := rfl
-@[simp] lemma mk_var {X : Type v} (x : X) : mk (Term.var x) = gen x := rfl
+instance {X : Type u} : Lattice (FL X) where
+  le := Quotient.lift₂ Term.wle (fun _ _ _ _ h1 h2 =>
+    propext ⟨fun h => Term.wle_trans h1.2 (Term.wle_trans h h2.1),
+             fun h => Term.wle_trans h1.1 (Term.wle_trans h h2.2)⟩)
+  le_refl a := Quotient.inductionOn a Term.wle_refl
+  le_trans a b c := Quotient.inductionOn₃ a b c (fun _ _ _ => Term.wle_trans)
+  le_antisymm a b := Quotient.inductionOn₂ a b (fun _ _ h1 h2 => Quotient.sound ⟨h1, h2⟩)
+  sup := Quotient.lift₂ (fun s t => mk (Term.sup s t)) (fun _ _ _ _ h1 h2 =>
+    Quotient.sound ⟨.sup_left (.sup_right_left h1.1) (.sup_right_right h2.1),
+                    .sup_left (.sup_right_left h1.2) (.sup_right_right h2.2)⟩)
+  le_sup_left a b := Quotient.inductionOn₂ a b (fun s _ => Term.wle.sup_right_left (Term.wle_refl s))
+  le_sup_right a b := Quotient.inductionOn₂ a b (fun _ t => Term.wle.sup_right_right (Term.wle_refl t))
+  sup_le a b c := Quotient.inductionOn₃ a b c (fun _ _ _ h1 h2 => Term.wle.sup_left h1 h2)
+  inf := Quotient.lift₂ (fun s t => mk (Term.inf s t)) (fun _ _ _ _ h1 h2 =>
+    Quotient.sound ⟨.inf_right (.inf_left_left h1.1) (.inf_left_right h2.1),
+                    .inf_right (.inf_left_left h1.2) (.inf_left_right h2.2)⟩)
+  inf_le_left a b := Quotient.inductionOn₂ a b (fun s _ => Term.wle.inf_left_left (Term.wle_refl s))
+  inf_le_right a b := Quotient.inductionOn₂ a b (fun _ t => Term.wle.inf_left_right (Term.wle_refl t))
+  le_inf a b c := Quotient.inductionOn₃ a b c (fun _ _ _ h1 h2 => Term.wle.inf_right h1 h2)
 
-lemma mk_surjective {X : Type v} : Function.Surjective (mk : Term X → FL X) :=
-  Quotient.exists_rep
+lemma mk_le_mk {X : Type u} {s t : Term X} : mk s ≤ mk t ↔ Term.wle s t := Iff.rfl
+lemma mk_var {X : Type u} (x : X) : mk (Term.var x) = gen x := rfl
+lemma mk_sup {X : Type u} (s t : Term X) : mk (Term.sup s t) = mk s ⊔ mk t := rfl
+lemma mk_inf {X : Type u} (s t : Term X) : mk (Term.inf s t) = mk s ⊓ mk t := rfl
 
-lemma whitman {X : Type v} {a b c d : FL X} (h : a ⊓ b ≤ c ⊔ d) :
+lemma whitman {X : Type u} {a b c d : FL X} (h : a ⊓ b ≤ c ⊔ d) :
     a ≤ c ⊔ d ∨ b ≤ c ⊔ d ∨ a ⊓ b ≤ c ∨ a ⊓ b ≤ d := by
-  obtain ⟨sa, rfl⟩ := mk_surjective a
-  obtain ⟨sb, rfl⟩ := mk_surjective b
-  obtain ⟨sc, rfl⟩ := mk_surjective c
-  obtain ⟨sd, rfl⟩ := mk_surjective d
-  change Term.le (Term.inf sa sb) (Term.sup sc sd) at h
-  rw [Term.le] at h
-  exact h
+  induction a using ind with | h s₁ =>
+  induction b using ind with | h s₂ =>
+  induction c using ind with | h t₁ =>
+  induction d using ind with | h t₂ =>
+  exact Term.wle_inf_sup h
 
-lemma gen_le_sup {X : Type v} {x : X} {a b : FL X} (h : gen x ≤ a ⊔ b) :
+lemma gen_le_gen {X : Type u} {x y : X} : gen x ≤ gen y ↔ x = y :=
+  ⟨Term.wle_var_var, fun h => h ▸ le_rfl⟩
+
+lemma gen_injective {X : Type u} : Function.Injective (gen : X → FL X) :=
+  fun _ _ h => gen_le_gen.mp h.le
+
+lemma gen_le_sup {X : Type u} {x : X} {a b : FL X} (h : gen x ≤ a ⊔ b) :
     gen x ≤ a ∨ gen x ≤ b := by
-  obtain ⟨sa, rfl⟩ := mk_surjective a
-  obtain ⟨sb, rfl⟩ := mk_surjective b
-  change Term.le (Term.var x) (Term.sup sa sb) at h
-  rw [Term.le] at h
-  exact h
+  induction a using ind with | h t₁ =>
+  induction b using ind with | h t₂ =>
+  exact Term.wle_var_sup h
 
-lemma inf_le_gen {X : Type v} {x : X} {a b : FL X} (h : a ⊓ b ≤ gen x) :
+lemma inf_le_gen {X : Type u} {a b : FL X} {x : X} (h : a ⊓ b ≤ gen x) :
     a ≤ gen x ∨ b ≤ gen x := by
-  obtain ⟨sa, rfl⟩ := mk_surjective a
-  obtain ⟨sb, rfl⟩ := mk_surjective b
-  change Term.le (Term.inf sa sb) (Term.var x) at h
-  rw [Term.le] at h
-  exact h
+  induction a using ind with | h s₁ =>
+  induction b using ind with | h s₂ =>
+  exact Term.wle_inf_var h
 
-lemma gen_le_gen {X : Type v} {x y : X} : gen x ≤ gen y ↔ x = y := by
-  change Term.le (Term.var x) (Term.var y) ↔ x = y
-  rw [Term.le]
+/-- Universal property of `FL X` into any lattice `A` in any universe. -/
+def lift {X : Type u} {A : Type w} [Lattice A] (f : X → A) : LatticeHom (FL X) A where
+  toFun := Quotient.lift (Term.eval f) (fun _ _ h =>
+    le_antisymm (Term.wle_eval f h.1) (Term.wle_eval f h.2))
+  map_sup' a b := Quotient.inductionOn₂ a b (fun _ _ => rfl)
+  map_inf' a b := Quotient.inductionOn₂ a b (fun _ _ => rfl)
 
-lemma gen_injective {X : Type v} : Function.Injective (gen : X → FL X) := by
-  intro x y h
-  exact gen_le_gen.mp h.le
+@[simp] lemma lift_gen {X : Type u} {A : Type w} [Lattice A] (f : X → A) (x : X) :
+    lift f (gen x) = f x := rfl
 
-def evalHom {X : Type v} {A : Type u} [Lattice A] (f : X → A) : LatticeHom (FL X) A where
-  toFun := Quotient.lift (Term.eval f) (by
-    intro s t h
-    exact le_antisymm (Term.eval_mono f h.1) (Term.eval_mono f h.2))
-  map_sup' a b := Quotient.inductionOn₂ a b fun _ _ => rfl
-  map_inf' a b := Quotient.inductionOn₂ a b fun _ _ => rfl
-
-@[simp] lemma evalHom_mk {X : Type v} {A : Type u} [Lattice A] (f : X → A) (t : Term X) :
-    evalHom f (mk t) = Term.eval f t := rfl
-
-@[simp] lemma evalHom_gen {X : Type v} {A : Type u} [Lattice A] (f : X → A) (x : X) :
-    evalHom f (gen x) = f x := rfl
-
-lemma hom_ext {X : Type v} {A : Type u} [Lattice A] {φ ψ : LatticeHom (FL X) A}
+lemma hom_ext {X : Type u} {A : Type w} [Lattice A] {φ ψ : LatticeHom (FL X) A}
     (h : ∀ x, φ (gen x) = ψ (gen x)) : φ = ψ := by
   ext a
-  obtain ⟨t, rfl⟩ := mk_surjective a
+  induction a using ind with | h t =>
   induction t with
   | var x => exact h x
-  | sup s t ihs iht => simp [ihs, iht]
-  | inf s t ihs iht => simp [ihs, iht]
+  | sup s t ih1 ih2 => rw [mk_sup, map_sup, map_sup, ih1, ih2]
+  | inf s t ih1 ih2 => rw [mk_inf, map_inf, map_inf, ih1, ih2]
 
-lemma isFreeOn_FL (X : Type v) : IsFreeOn (gen : X → FL X) := by
-  intro A _ assign
-  refine ⟨evalHom assign, fun x => evalHom_gen assign x, fun g hg => ?_⟩
-  exact hom_ext (fun x => (hg x).trans (evalHom_gen assign x).symm)
+lemma isFreeOn (X : Type u) : OMA.S_arxiv_2611_18541.IsFreeOn (gen : X → FL X) :=
+  fun _ _ assign => ⟨lift assign, lift_gen assign,
+    fun _ h => hom_ext (fun x => (h x).trans (lift_gen assign x).symm)⟩
 
-def dual {X : Type v} : FL X → FL X :=
-  Quotient.lift (fun t => mk t.dual) (by
-    intro s t h
-    rw [mk_eq_mk]
-    exact ⟨(Term.le_dual_iff t s).mp h.2, (Term.le_dual_iff s t).mp h.1⟩)
+/-- Order-reversing involution `dual : FL X → FL X` fixing generators. -/
+def dual {X : Type u} : FL X → FL X :=
+  Quotient.lift (fun t => mk t.dual) (fun _ _ h =>
+    Quotient.sound ⟨Term.wle_dual h.2, Term.wle_dual h.1⟩)
 
-@[simp] lemma dual_mk {X : Type v} (t : Term X) : dual (mk t) = mk t.dual := rfl
-@[simp] lemma dual_gen {X : Type v} (x : X) : dual (gen x) = gen x := rfl
-@[simp] lemma dual_dual {X : Type v} (a : FL X) : dual (dual a) = a := by
-  obtain ⟨t, rfl⟩ := mk_surjective a; simp [Term.dual_dual]
-@[simp] lemma dual_sup {X : Type v} (a b : FL X) : dual (a ⊔ b) = dual a ⊓ dual b := by
-  obtain ⟨s, rfl⟩ := mk_surjective a; obtain ⟨t, rfl⟩ := mk_surjective b; rfl
-@[simp] lemma dual_inf {X : Type v} (a b : FL X) : dual (a ⊓ b) = dual a ⊔ dual b := by
-  obtain ⟨s, rfl⟩ := mk_surjective a; obtain ⟨t, rfl⟩ := mk_surjective b; rfl
-lemma dual_le_dual {X : Type v} {a b : FL X} : dual a ≤ dual b ↔ b ≤ a := by
-  obtain ⟨s, rfl⟩ := mk_surjective a; obtain ⟨t, rfl⟩ := mk_surjective b
-  exact (Term.le_dual_iff t s).symm
+@[simp] lemma dual_mk {X : Type u} (t : Term X) : dual (mk t) = mk t.dual := rfl
+@[simp] lemma dual_gen {X : Type u} (x : X) : dual (gen x) = gen x := rfl
+@[simp] lemma dual_dual {X : Type u} (a : FL X) : dual (dual a) = a := by
+  induction a using ind with | h t => simp [dual_mk]
+@[simp] lemma dual_sup {X : Type u} (a b : FL X) : dual (a ⊔ b) = dual a ⊓ dual b := by
+  induction a using ind with | h s =>
+  induction b using ind with | h t => rfl
+@[simp] lemma dual_inf {X : Type u} (a b : FL X) : dual (a ⊓ b) = dual a ⊔ dual b := by
+  induction a using ind with | h s =>
+  induction b using ind with | h t => rfl
+lemma dual_le_dual {X : Type u} {a b : FL X} : dual a ≤ dual b ↔ b ≤ a := by
+  induction a using ind with | h s =>
+  induction b using ind with | h t =>
+  exact ⟨fun h => by simpa [mk_le_mk] using Term.wle_dual h, fun h => Term.wle_dual h⟩
+lemma dual_injective {X : Type u} : Function.Injective (dual : FL X → FL X) :=
+  Function.LeftInverse.injective dual_dual
 
-def mapEquiv {X : Type v} {Y : Type w} (e : X ≃ Y) : FL X ≃o FL Y :=
-  OrderIso.ofHomInv
-    ⟨evalHom (gen ∘ e), OrderHomClass.monotone (evalHom (gen ∘ e))⟩
-    ⟨evalHom (gen ∘ e.symm), OrderHomClass.monotone (evalHom (gen ∘ e.symm))⟩
-    (by
-      ext a
-      have h : (evalHom (gen ∘ e)).comp (evalHom (gen ∘ e.symm)) = LatticeHom.id (FL Y) :=
-        hom_ext (fun y => by simp)
-      exact DFunLike.congr_fun h a)
-    (by
-      ext a
-      have h : (evalHom (gen ∘ e.symm)).comp (evalHom (gen ∘ e)) = LatticeHom.id (FL X) :=
-        hom_ext (fun x => by simp)
-      exact DFunLike.congr_fun h a)
+/-- Dual of a lattice homomorphism `σ : FL X → FL Y`, defined as `dual ∘ σ ∘ dual`. -/
+def dualHom {X : Type u} {Y : Type v} (σ : LatticeHom (FL X) (FL Y)) :
+    LatticeHom (FL X) (FL Y) where
+  toFun a := dual (σ (dual a))
+  map_sup' a b := by simp [dual_sup, map_inf, dual_inf]
+  map_inf' a b := by simp [dual_inf, map_sup, dual_sup]
 
-@[simp] lemma mapEquiv_gen {X : Type v} {Y : Type w} (e : X ≃ Y) (x : X) :
-    mapEquiv e (gen x) = gen (e x) := by
-  simp [mapEquiv]
+@[simp] lemma dualHom_apply {X : Type u} {Y : Type v} (σ : LatticeHom (FL X) (FL Y)) (a : FL X) :
+    dualHom σ a = dual (σ (dual a)) := rfl
 
-/-! ### Lattice embeddings between free lattices -/
+lemma dualHom_injective {X : Type u} {Y : Type v} {σ : LatticeHom (FL X) (FL Y)}
+    (hσ : Function.Injective σ) : Function.Injective (dualHom σ) :=
+  dual_injective.comp (hσ.comp dual_injective)
 
-structure Emb (Y : Type v) (X : Type w) where
-  hom : LatticeHom (FL Y) (FL X)
-  inj : Function.Injective hom
+lemma hom_reflects_le {A : Type u} {B : Type v} [Lattice A] [Lattice B]
+    {σ : LatticeHom A B} (hσ : Function.Injective σ) {a b : A} (h : σ a ≤ σ b) : a ≤ b := by
+  have h1 : σ (a ⊓ b) = σ a := by rw [map_inf, inf_eq_left.mpr h]
+  exact inf_eq_left.mp (hσ h1)
 
-instance {Y : Type v} {X : Type w} : CoeFun (Emb Y X) (fun _ => FL Y → FL X) where
-  coe e := e.hom
+/-- Corollary 1.6: a generator in the image of a homomorphism from a free lattice
+is the image of a generator. -/
+lemma gen_in_range {I : Type v} {X : Type u} (σ : LatticeHom (FL I) (FL X))
+    {x : X} {w : FL I} (h : gen x = σ w) : ∃ i : I, gen x = σ (gen i) := by
+  induction w using ind with | h t =>
+  induction t with
+  | var i => exact ⟨i, h⟩
+  | sup a b ih1 ih2 =>
+    rw [mk_sup, map_sup] at h
+    rcases gen_le_sup h.le with h1 | h2
+    · exact ih1 (le_antisymm h1 (le_sup_left.trans h.symm.le))
+    · exact ih2 (le_antisymm h2 (le_sup_right.trans h.symm.le))
+  | inf a b ih1 ih2 =>
+    rw [mk_inf, map_inf] at h
+    rcases inf_le_gen h.symm.le with h1 | h2
+    · exact ih1 (le_antisymm (h.le.trans inf_le_left) h1)
+    · exact ih2 (le_antisymm (h.le.trans inf_le_right) h2)
 
-namespace Emb
+/-- Partition lemma in `FL (Fin 3)` at any generator `z` with other two `x, y`. -/
+lemma partition_fin3 {x y z : Fin 3} (hxy : x ≠ y) (hxz : x ≠ z) (hyz : y ≠ z)
+    (w : FL (Fin 3)) : gen z ≤ w ∨ w ≤ gen x ⊔ gen y := by
+  induction w using ind with | h t =>
+  induction t with
+  | var v =>
+    have hcov : v = x ∨ v = y ∨ v = z := by omega
+    rcases hcov with rfl | rfl | rfl
+    · exact Or.inr le_sup_left
+    · exact Or.inr le_sup_right
+    · exact Or.inl le_rfl
+  | sup a b ih1 ih2 =>
+    rw [mk_sup]
+    rcases ih1 with h1 | h1
+    · exact Or.inl (h1.trans le_sup_left)
+    · rcases ih2 with h2 | h2
+      · exact Or.inl (h2.trans le_sup_right)
+      · exact Or.inr (sup_le h1 h2)
+  | inf a b ih1 ih2 =>
+    rw [mk_inf]
+    rcases ih1 with h1 | h1
+    · rcases ih2 with h2 | h2
+      · exact Or.inl (le_inf h1 h2)
+      · exact Or.inr (inf_le_right.trans h2)
+    · exact Or.inr (inf_le_left.trans h1)
 
-lemma map_sup {Y : Type v} {X : Type w} (e : Emb Y X) (a b : FL Y) :
-    e (a ⊔ b) = e a ⊔ e b := e.hom.map_sup' a b
+/-! ### Part 2: Canonical joinands, canonical meetands, Lemma 9.13, and complexity -/
 
-lemma map_inf {Y : Type v} {X : Type w} (e : Emb Y X) (a b : FL Y) :
-    e (a ⊓ b) = e a ⊓ e b := e.hom.map_inf' a b
+def IsJoinPrimeBelow {X : Type u} (w u : FL X) : Prop :=
+  u ≤ w ∧ ∀ a b : FL X, a ⊔ b ≤ w → u ≤ a ⊔ b → u ≤ a ∨ u ≤ b
 
-lemma le_iff {Y : Type v} {X : Type w} (e : Emb Y X) {a b : FL Y} :
-    e a ≤ e b ↔ a ≤ b := by
-  constructor
-  · intro h
-    have hsup : e (a ⊔ b) = e b := by rw [e.map_sup, sup_eq_right.mpr h]
-    exact sup_eq_right.mp (e.inj hsup)
-  · exact fun h => OrderHomClass.monotone e.hom h
+lemma IsJoinPrimeBelow.of_gen {X : Type u} {w : FL X} {x : X} (h : gen x ≤ w) :
+    IsJoinPrimeBelow w (gen x) :=
+  ⟨h, fun _ _ _ hle => gen_le_sup hle⟩
 
-lemma lt_iff {Y : Type v} {X : Type w} (e : Emb Y X) {a b : FL Y} :
-    e a < e b ↔ a < b := by
-  simp only [lt_iff_le_not_ge, e.le_iff]
+lemma IsJoinPrimeBelow.of_inf {X : Type u} {w u₁ u₂ : FL X}
+    (hle : u₁ ⊓ u₂ ≤ w) (h1 : ¬ u₁ ≤ w) (h2 : ¬ u₂ ≤ w) :
+    IsJoinPrimeBelow w (u₁ ⊓ u₂) := by
+  refine ⟨hle, fun a b hab hinf => ?_⟩
+  rcases whitman hinf with ha | hb | hc | hd
+  · exact absurd (ha.trans hab) h1
+  · exact absurd (hb.trans hab) h2
+  · exact Or.inl hc
+  · exact Or.inr hd
 
-def id (X : Type v) : Emb X X := ⟨LatticeHom.id (FL X), Function.injective_id⟩
-
-def comp {Z : Type u} {Y : Type v} {X : Type w} (e₂ : Emb Y X) (e₁ : Emb Z Y) : Emb Z X :=
-  ⟨e₂.hom.comp e₁.hom, e₂.inj.comp e₁.inj⟩
-
-@[simp] lemma comp_apply {Z : Type u} {Y : Type v} {X : Type w}
-    (e₂ : Emb Y X) (e₁ : Emb Z Y) (a : FL Z) : e₂.comp e₁ a = e₂ (e₁ a) := rfl
-
-def pow {X : Type v} (e : Emb X X) : ℕ → Emb X X
-  | 0 => Emb.id X
-  | n + 1 => e.comp (e.pow n)
-
-lemma pow_apply {X : Type v} (e : Emb X X) (n : ℕ) (a : FL X) :
-    e.pow n a = (e : FL X → FL X)^[n] a := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-      simp only [pow, comp_apply, Function.iterate_succ_apply', ih]
-
-def dual {X : Type v} (e : Emb X X) : Emb X X where
-  hom :=
-    { toFun := fun a => FL.dual (e (FL.dual a))
-      map_sup' := fun a b => by simp [e.map_inf]
-      map_inf' := fun a b => by simp [e.map_sup] }
-  inj := by
-    intro a b h
-    have h1 : e (FL.dual a) = e (FL.dual b) := by
-      have := congrArg FL.dual h
-      simpa using this
-    have h2 := e.inj h1
-    have := congrArg FL.dual h2
-    simpa using this
-
-@[simp] lemma dual_apply {X : Type v} (e : Emb X X) (a : FL X) :
-    e.dual a = FL.dual (e (FL.dual a)) := rfl
-
-end Emb
-
-/-! ### Minimal-size terms, canonical joinands/meetands, and canonical depth `cd` -/
-
-lemma list_sup_le {X : Type v} {L : List (Term X)} (hL : L ≠ []) {y : FL X} :
-    mk (Term.joinList L hL) ≤ y ↔ ∀ s ∈ L, mk s ≤ y := by
-  match L with
-  | [a] => simp [Term.joinList]
-  | a :: b :: rest =>
-      simp only [Term.joinList, mk_sup, sup_le_iff]
-      rw [list_sup_le (List.cons_ne_nil b rest)]
-      simp only [List.mem_cons, forall_eq_or_imp]
-
-lemma mem_le_joinList {X : Type v} {L : List (Term X)} (hL : L ≠ []) {s : Term X} (hs : s ∈ L) :
-    mk s ≤ mk (Term.joinList L hL) :=
-  (list_sup_le hL).mp le_rfl s hs
-
-lemma mk_joinList_flattenSup {X : Type v} (t : Term X) :
-    mk (Term.joinList t.flattenSup t.flattenSup_ne_nil) = mk t := by
-  apply le_antisymm
-  · rw [list_sup_le]
-    intro s hs
-    induction t with
-    | var _ => simp [Term.flattenSup] at hs; subst hs; exact le_rfl
-    | inf _ _ => simp [Term.flattenSup] at hs; subst hs; exact le_rfl
-    | sup t₁ t₂ ih1 ih2 =>
-        simp only [Term.flattenSup, List.mem_append] at hs
-        rw [mk_sup]
-        rcases hs with h | h
-        · exact (ih1 h).trans le_sup_left
-        · exact (ih2 h).trans le_sup_right
-  · induction t with
-    | var x => exact mem_le_joinList _ (by simp [Term.flattenSup])
-    | inf a b => exact mem_le_joinList _ (by simp [Term.flattenSup])
-    | sup t₁ t₂ ih1 ih2 =>
-        rw [mk_sup]
-        apply sup_le
-        · refine ih1.trans ?_
-          rw [list_sup_le]
-          intro s hs
-          exact mem_le_joinList _ (by simp [Term.flattenSup, hs])
-        · refine ih2.trans ?_
-          rw [list_sup_le]
-          intro s hs
-          exact mem_le_joinList _ (by simp [Term.flattenSup, hs])
-
-lemma finset_sup_le_join {X : Type v} {L : List (FL X)} (hL : L ≠ []) {y : FL X} :
-    ∀ a : FL X, (∀ x ∈ L, x ≤ y) → L.foldl (· ⊔ ·) a ≤ a ⊔ y := by
-  intro a h
-  induction L generalizing a with
-  | nil => exact absurd rfl hL
-  | cons x xs ih =>
-      simp only [List.foldl_cons]
-      have hx : x ≤ y := h x (by simp)
-      cases xs with
-      | nil => exact sup_le le_sup_left (hx.trans le_sup_right)
-      | cons x' xs' =>
-          have hsub := ih (List.cons_ne_nil _ _) (a ⊔ x) (fun z hz => h z (by simp [hz]))
-          exact hsub.trans (sup_le (sup_le le_sup_left (hx.trans le_sup_right)) le_sup_right)
-
-lemma whitman_inf_finset_sup {X : Type v} (u v : FL X) (B : Finset (FL X)) (hB : B.Nonempty)
-    (h : u ⊓ v ≤ B.sup' hB id) :
-    u ≤ B.sup' hB id ∨ v ≤ B.sup' hB id ∨ ∃ b ∈ B, u ⊓ v ≤ b := by
+lemma IsJoinPrimeBelow.finset_sup' {X : Type u} {w u : FL X} (hu : IsJoinPrimeBelow w u)
+    {T : Finset (FL X)} (hT : T.Nonempty) (hTw : T.sup' hT id ≤ w) (hle : u ≤ T.sup' hT id) :
+    ∃ v ∈ T, u ≤ v := by
   classical
-  induction hB using Finset.Nonempty.cons_induction with
-  | singleton b =>
-      right; right; exact ⟨b, Finset.mem_singleton_self b, by simpa using h⟩
-  | cons b t hbt ht ih =>
-      rw [Finset.sup'_cons ht] at h ⊢
-      rcases whitman h with hu | hv | hb | ht'
-      · exact Or.inl hu
-      · exact Or.inr (Or.inl hv)
-      · exact Or.inr (Or.inr ⟨b, Finset.mem_cons_self b t, hb⟩)
-      · rcases ih ht' with hu | hv | ⟨b', hb', hle⟩
-        · exact Or.inl (hu.trans le_sup_right)
-        · exact Or.inr (Or.inl (hv.trans le_sup_right))
-        · exact Or.inr (Or.inr ⟨b', Finset.mem_cons_of_mem hb', hle⟩)
-
-/-- Iterated Whitman condition on a nonempty Finset infimum vs a nonempty Finset supremum. -/
-lemma whitman_finset_inf_sup {X : Type v} (A B : Finset (FL X))
-    (hA : A.Nonempty) (hB : B.Nonempty)
-    (h : A.inf' hA id ≤ B.sup' hB id) :
-    (∃ a ∈ A, a ≤ B.sup' hB id) ∨ (∃ b ∈ B, A.inf' hA id ≤ b) := by
-  classical
-  induction hA using Finset.Nonempty.cons_induction with
-  | singleton a =>
-      left; exact ⟨a, Finset.mem_singleton_self a, by simpa using h⟩
-  | cons a s has hs ihA =>
-      rw [Finset.inf'_cons hs] at h ⊢
-      rcases whitman_inf_finset_sup a (s.inf' hs id) B hB h with ha | hs' | ⟨b, hb, hle⟩
-      · left; exact ⟨a, Finset.mem_cons_self a s, ha⟩
-      · rcases ihA hs' with ⟨a', ha', hle⟩ | ⟨b, hb, hle⟩
-        · left; exact ⟨a', Finset.mem_cons_of_mem ha', hle⟩
-        · right; exact ⟨b, hb, inf_le_right.trans hle⟩
-      · right; exact ⟨b, hb, hle⟩
-
-lemma gen_le_finset_sup {X : Type v} {x : X} (B : Finset (FL X)) (hB : B.Nonempty)
-    (h : gen x ≤ B.sup' hB id) : ∃ b ∈ B, gen x ≤ b := by
-  classical
-  induction hB using Finset.Nonempty.cons_induction with
-  | singleton b => exact ⟨b, Finset.mem_singleton_self b, by simpa using h⟩
-  | cons b t hbt ht ih =>
-      rw [Finset.sup'_cons ht] at h
-      rcases gen_le_sup h with hb | ht'
-      · exact ⟨b, Finset.mem_cons_self b t, hb⟩
-      · obtain ⟨b', hb', hle⟩ := ih ht'
-        exact ⟨b', Finset.mem_cons_of_mem hb', hle⟩
-
-lemma finset_inf_le_gen {X : Type v} {x : X} (A : Finset (FL X)) (hA : A.Nonempty)
-    (h : A.inf' hA id ≤ gen x) : ∃ a ∈ A, a ≤ gen x := by
-  classical
-  induction hA using Finset.Nonempty.cons_induction with
-  | singleton a => exact ⟨a, Finset.mem_singleton_self a, by simpa using h⟩
+  induction hT using Finset.Nonempty.cons_induction with
+  | singleton a => exact ⟨a, Finset.mem_singleton_self a, by simpa using hle⟩
   | cons a s has hs ih =>
-      rw [Finset.inf'_cons hs] at h
-      rcases inf_le_gen h with ha | hs'
-      · exact ⟨a, Finset.mem_cons_self a s, ha⟩
-      · obtain ⟨a', ha', hle⟩ := ih hs'
-        exact ⟨a', Finset.mem_cons_of_mem ha', hle⟩
+    rw [Finset.sup'_cons hs] at hTw hle
+    rcases hu.2 a (s.sup' hs id) hTw hle with h1 | h2
+    · exact ⟨a, Finset.mem_cons_self a s, h1⟩
+    · rcases ih (le_sup_right.trans hTw) h2 with ⟨v, hv, huv⟩
+      exact ⟨v, Finset.mem_cons_of_mem hv, huv⟩
 
-/-- Minimum term size of an element of `FL X`. -/
-noncomputable def ml {X : Type v} (w : FL X) : ℕ :=
-  sInf { n : ℕ | ∃ t : Term X, mk t = w ∧ t.size = n }
-
-lemma exists_min_term {X : Type v} (w : FL X) :
-    ∃ t : Term X, mk t = w ∧ t.size = ml w ∧ ∀ t' : Term X, mk t' = w → t.size ≤ t'.size := by
-  obtain ⟨t₀, ht₀⟩ := mk_surjective w
-  have hne : { n : ℕ | ∃ t : Term X, mk t = w ∧ t.size = n }.Nonempty :=
-    ⟨t₀.size, t₀, ht₀, rfl⟩
-  obtain ⟨t, htw, hts⟩ := Nat.sInf_mem hne
-  refine ⟨t, htw, hts, fun t' ht' => ?_⟩
-  rw [hts]
-  exact Nat.sInf_le ⟨t', ht', rfl⟩
-
-lemma ml_le_size {X : Type v} (t : Term X) : ml (mk t) ≤ t.size :=
-  Nat.sInf_le ⟨t, rfl, rfl⟩
-
-@[simp] lemma ml_dual {X : Type v} (w : FL X) : ml (dual w) = ml w := by
-  obtain ⟨t, htw, hts, _⟩ := exists_min_term w
-  obtain ⟨s, hsw, hss, _⟩ := exists_min_term (dual w)
-  apply le_antisymm
-  · have htd : mk t.dual = dual w := by rw [← dual_mk, htw]
-    have h := ml_le_size t.dual
-    rw [htd, Term.size_dual, hts] at h
-    exact h
-  · have hsd : mk s.dual = w := by
-      have := congrArg dual hsw
-      rw [dual_mk, dual_dual] at this
-      exact this
-    have h := ml_le_size s.dual
-    rw [hsd, Term.size_dual, hss] at h
-    exact h
-
-/-- A canonical join representation of `w : FL X`. -/
-structure IsCanonJoin {X : Type v} (w : FL X) (J : Finset (FL X)) : Prop where
-  nonempty : J.Nonempty
-  card_ge : 2 ≤ J.card
-  sup_eq : J.sup' nonempty id = w
-  antichain : ∀ a ∈ J, ∀ b ∈ J, a ≤ b → a = b
-  smaller : ∀ a ∈ J, ml a < ml w
-  canon_elem : ∀ a ∈ J, (∃ x, a = gen x) ∨
-    ∃ (M : Finset (FL X)) (hM : M.Nonempty), M.inf' hM id = a ∧ ∀ m ∈ M, ¬ (m ≤ w)
-
-/-- A canonical meet representation of `w : FL X`. -/
-structure IsCanonMeet {X : Type v} (w : FL X) (M : Finset (FL X)) : Prop where
-  nonempty : M.Nonempty
-  card_ge : 2 ≤ M.card
-  inf_eq : M.inf' nonempty id = w
-  antichain : ∀ a ∈ M, ∀ b ∈ M, a ≤ b → a = b
-  smaller : ∀ a ∈ M, ml a < ml w
-  canon_elem : ∀ a ∈ M, (∃ x, a = gen x) ∨
-    ∃ (J : Finset (FL X)) (hJ : J.Nonempty), J.sup' hJ id = a ∧ ∀ j ∈ J, ¬ (w ≤ j)
-
-lemma dual_finset_inf' {X : Type v} (S : Finset (FL X)) (hS : S.Nonempty) [DecidableEq (FL X)] :
-    (S.image dual).sup' (hS.image dual) id = dual (S.inf' hS id) := by
-  apply le_antisymm
-  · rw [Finset.sup'_le_iff]
-    intro y hy
-    obtain ⟨a, ha, rfl⟩ := Finset.mem_image.mp hy
-    change dual a ≤ dual (S.inf' hS id)
-    rw [dual_le_dual]
-    exact Finset.inf'_le (f := id) ha
-  · rw [← dual_le_dual, dual_dual, Finset.le_inf'_iff]
-    intro a ha
-    change dual ((S.image dual).sup' (hS.image dual) id) ≤ a
-    rw [← dual_le_dual, dual_dual]
-    exact Finset.le_sup' (f := id) (Finset.mem_image_of_mem dual ha)
-
-lemma dual_finset_sup' {X : Type v} (S : Finset (FL X)) (hS : S.Nonempty) [DecidableEq (FL X)] :
-    (S.image dual).inf' (hS.image dual) id = dual (S.sup' hS id) := by
-  apply le_antisymm
-  · rw [← dual_le_dual, dual_dual, Finset.sup'_le_iff]
-    intro a ha
-    rw [← dual_le_dual, dual_dual]
-    exact Finset.inf'_le (f := id) (Finset.mem_image_of_mem dual ha)
-  · rw [Finset.le_inf'_iff]
-    intro y hy
-    obtain ⟨a, ha, rfl⟩ := Finset.mem_image.mp hy
-    change dual (S.sup' hS id) ≤ dual a
-    rw [dual_le_dual]
-    exact Finset.le_sup' (f := id) ha
-
-lemma isCanonMeet_iff_dual {X : Type v} {w : FL X} {M : Finset (FL X)} [DecidableEq (FL X)] :
-    IsCanonMeet w M ↔ IsCanonJoin (dual w) (M.image dual) := by
-  constructor
-  · intro h
-    have hne : (M.image dual).Nonempty := h.nonempty.image dual
-    have hcard : (M.image dual).card = M.card :=
-      Finset.card_image_of_injective M (fun a b hab => by
-        have := congrArg dual hab; simpa using this)
-    refine ⟨hne, hcard ▸ h.card_ge, ?_, ?_, ?_, ?_⟩
-    · rw [dual_finset_inf' M h.nonempty, h.inf_eq]
-    · intro u hu v hv huv
-      obtain ⟨a, ha, rfl⟩ := Finset.mem_image.mp hu
-      obtain ⟨b, hb, rfl⟩ := Finset.mem_image.mp hv
-      rw [dual_le_dual] at huv
-      exact congrArg dual (h.antichain b hb a ha huv).symm
-    · intro u hu
-      obtain ⟨a, ha, rfl⟩ := Finset.mem_image.mp hu
-      simp [h.smaller a ha]
-    · intro u hu
-      obtain ⟨a, ha, rfl⟩ := Finset.mem_image.mp hu
-      rcases h.canon_elem a ha with ⟨x, rfl⟩ | ⟨J, hJ, hJeq, hJnot⟩
-      · left; exact ⟨x, by simp⟩
-      · right
-        refine ⟨J.image dual, hJ.image dual, ?_, ?_⟩
-        · rw [dual_finset_sup' J hJ, hJeq]
-        · intro m hm
-          obtain ⟨j, hj, rfl⟩ := Finset.mem_image.mp hm
-          rw [dual_le_dual]
-          exact hJnot j hj
-  · intro h
-    have hne : M.Nonempty := by
-      obtain ⟨y, hy⟩ := h.nonempty
-      obtain ⟨a, ha, _⟩ := Finset.mem_image.mp hy
-      exact ⟨a, ha⟩
-    have hcard : (M.image dual).card = M.card :=
-      Finset.card_image_of_injective M (fun a b hab => by
-        have := congrArg dual hab; simpa using this)
-    refine ⟨hne, hcard ▸ h.card_ge, ?_, ?_, ?_, ?_⟩
-    · have h1 := dual_finset_inf' M hne
-      rw [h.sup_eq] at h1
-      have := congrArg dual h1
-      simpa using this.symm
-    · intro a ha b hb hab
-      have h1 := h.antichain (dual b) (Finset.mem_image_of_mem dual hb)
-        (dual a) (Finset.mem_image_of_mem dual ha) (dual_le_dual.mpr hab)
-      have := congrArg dual h1; simpa using this.symm
-    · intro a ha
-      have h1 := h.smaller (dual a) (Finset.mem_image_of_mem dual ha)
-      simpa using h1
-    · intro a ha
-      rcases h.canon_elem (dual a) (Finset.mem_image_of_mem dual ha) with ⟨x, hx⟩ | ⟨N, hN, hNeq, hNnot⟩
-      · left; exact ⟨x, by have := congrArg dual hx; simpa using this⟩
-      · right
-        refine ⟨N.image dual, hN.image dual, ?_, ?_⟩
-        · rw [dual_finset_inf' N hN, hNeq, dual_dual]
-        · intro j hj
-          obtain ⟨m, hm, rfl⟩ := Finset.mem_image.mp hj
-          intro hwj
-          apply hNnot m hm
-          rw [← dual_le_dual, dual_dual]
-          exact hwj
-
-lemma list_split_at {α : Type*} (l : List α) {i : ℕ} (hi : i < l.length) :
-    l = l.take i ++ l[i] :: l.drop (i + 1) := by
-  induction l generalizing i with
-  | nil => simp at hi
-  | cons a rest ih =>
-      cases i with
-      | zero => simp
-      | succ i =>
-          simp only [List.length_cons] at hi
-          simp only [List.take_succ_cons, List.getElem_cons_succ, List.drop_succ_cons, List.cons_append]
-          exact congrArg (a :: ·) (ih (by omega))
-
-/-- Helper: build a canonical join from a minimal-size `Term.sup` term. -/
-lemma isCanonJoin_of_min_sup {X : Type v} {w : FL X} {s₁ s₂ : Term X}
-    (htw : mk (Term.sup s₁ s₂) = w)
-    (hmin : ∀ t' : Term X, mk t' = w → (Term.sup s₁ s₂).size ≤ t'.size) :
-    ∃ J : Finset (FL X), IsCanonJoin w J := by
+lemma decomp_join {X : Type u} (w : FL X) (t : Term X) (ht : mk t ≤ w) :
+    ∃ (S : Finset (FL X)) (hS : S.Nonempty),
+      mk t ≤ S.sup' hS id ∧
+      (∀ u ∈ S, u ≤ w) ∧
+      (∀ u ∈ S, (∃ x, u = gen x) ∨ (∃ u₁ u₂, u = u₁ ⊓ u₂ ∧ ¬ u₁ ≤ w ∧ ¬ u₂ ≤ w)) ∧
+      (∀ u ∈ S, ∃ s : Term X, mk s = u ∧ s.size ≤ t.size) := by
   classical
-  set t := Term.sup s₁ s₂ with ht_def
-  set L := t.flattenSup with hL_def
-  have hLne : L ≠ [] := t.flattenSup_ne_nil
-  have hLlen : 2 ≤ L.length := by
-    have h1 := s₁.flattenSup_ne_nil
-    have h2 := s₂.flattenSup_ne_nil
-    have : L = s₁.flattenSup ++ s₂.flattenSup := rfl
-    rw [this, List.length_append]
-    have := List.length_pos_of_ne_nil h1
-    have := List.length_pos_of_ne_nil h2
-    omega
-  let J : Finset (FL X) := (L.map mk).toFinset
-  have hJne : J.Nonempty := by
-    obtain ⟨a, rest, hL⟩ := List.exists_cons_of_ne_nil hLne
-    exact ⟨mk a, by simp [J, hL]⟩
-  have hsup : J.sup' hJne id = w := by
-    rw [← htw, ← mk_joinList_flattenSup t]
+  induction t with
+  | var x =>
+    refine ⟨{gen x}, Finset.singleton_nonempty _, by simp [mk_var], ?_, ?_, ?_⟩
+    · intro u hu; simp at hu; subst hu; exact ht
+    · intro u hu; simp at hu; subst hu; exact Or.inl ⟨x, rfl⟩
+    · intro u hu; simp at hu; subst hu; exact ⟨Term.var x, rfl, le_rfl⟩
+  | sup t₁ t₂ ih1 ih2 =>
+    rw [mk_sup] at ht
+    rcases ih1 (le_sup_left.trans ht) with ⟨S₁, hS₁, hle1, hbd1, hdich1, hsz1⟩
+    rcases ih2 (le_sup_right.trans ht) with ⟨S₂, hS₂, hle2, hbd2, hdich2, hsz2⟩
+    refine ⟨S₁ ∪ S₂, hS₁.mono Finset.subset_union_left, ?_, ?_, ?_, ?_⟩
+    · rw [mk_sup, Finset.sup'_union hS₁ hS₂]
+      exact sup_le_sup hle1 hle2
+    · intro u hu
+      rcases Finset.mem_union.mp hu with h1 | h2
+      · exact hbd1 u h1
+      · exact hbd2 u h2
+    · intro u hu
+      rcases Finset.mem_union.mp hu with h1 | h2
+      · exact hdich1 u h1
+      · exact hdich2 u h2
+    · intro u hu
+      rcases Finset.mem_union.mp hu with h1 | h2
+      · rcases hsz1 u h1 with ⟨s, hs1, hs2⟩
+        exact ⟨s, hs1, by simp [Term.size]; omega⟩
+      · rcases hsz2 u h2 with ⟨s, hs1, hs2⟩
+        exact ⟨s, hs1, by simp [Term.size]; omega⟩
+  | inf t₁ t₂ ih1 ih2 =>
+    by_cases h1 : mk t₁ ≤ w
+    · rcases ih1 h1 with ⟨S₁, hS₁, hle1, hbd1, hdich1, hsz1⟩
+      refine ⟨S₁, hS₁, (by rw [mk_inf]; exact inf_le_left.trans hle1), hbd1, hdich1, ?_⟩
+      intro u hu
+      rcases hsz1 u hu with ⟨s, hs1, hs2⟩
+      exact ⟨s, hs1, by simp [Term.size]; omega⟩
+    · by_cases h2 : mk t₂ ≤ w
+      · rcases ih2 h2 with ⟨S₂, hS₂, hle2, hbd2, hdich2, hsz2⟩
+        refine ⟨S₂, hS₂, (by rw [mk_inf]; exact inf_le_right.trans hle2), hbd2, hdich2, ?_⟩
+        intro u hu
+        rcases hsz2 u hu with ⟨s, hs1, hs2⟩
+        exact ⟨s, hs1, by simp [Term.size]; omega⟩
+      · refine ⟨{mk (Term.inf t₁ t₂)}, Finset.singleton_nonempty _, by simp, ?_, ?_, ?_⟩
+        · intro u hu; simp at hu; subst hu; exact ht
+        · intro u hu; simp at hu; subst hu
+          exact Or.inr ⟨mk t₁, mk t₂, rfl, h1, h2⟩
+        · intro u hu; simp at hu; subst hu
+          exact ⟨Term.inf t₁ t₂, rfl, le_rfl⟩
+
+open Classical in
+noncomputable def maxElts {α : Type*} [PartialOrder α] (S : Finset α) : Finset α :=
+  S.filter (fun u => ∀ v ∈ S, u ≤ v → u = v)
+
+lemma exists_maxElts_ge {α : Type*} [PartialOrder α] {S : Finset α} {s : α} (hs : s ∈ S) :
+    ∃ u ∈ maxElts S, s ≤ u := by
+  classical
+  induction hn : (S.filter (fun v => s ≤ v)).card using Nat.strong_induction_on generalizing s with
+  | _ n ih =>
+    by_cases hmax : ∀ v ∈ S, s ≤ v → s = v
+    · exact ⟨s, Finset.mem_filter.mpr ⟨hs, hmax⟩, le_rfl⟩
+    · push Not at hmax
+      rcases hmax with ⟨t, htS, hst, hne⟩
+      have hsub : S.filter (fun v => t ≤ v) ⊂ S.filter (fun v => s ≤ v) := by
+        rw [Finset.ssubset_iff_of_subset]
+        · exact ⟨s, Finset.mem_filter.mpr ⟨hs, le_rfl⟩, fun h =>
+            hne (le_antisymm hst (Finset.mem_filter.mp h).2)⟩
+        · intro v hv
+          rcases Finset.mem_filter.mp hv with ⟨hvS, htv⟩
+          exact Finset.mem_filter.mpr ⟨hvS, hst.trans htv⟩
+      have hlt : (S.filter (fun v => t ≤ v)).card < n := hn ▸ Finset.card_lt_card hsub
+      rcases ih _ hlt htS rfl with ⟨u, hu, htu⟩
+      exact ⟨u, hu, hst.trans htu⟩
+
+def IsCanonJoin {X : Type u} (w : FL X) (S : Finset (FL X)) : Prop :=
+  ∃ hS : S.Nonempty,
+    S.sup' hS id = w ∧
+    (∀ u ∈ S, ∀ v ∈ S, u ≤ v → u = v) ∧
+    (∀ u ∈ S, IsJoinPrimeBelow w u)
+
+lemma isCanonJoin_unique {X : Type u} {w : FL X} {S₁ S₂ : Finset (FL X)}
+    (h1 : IsCanonJoin w S₁) (h2 : IsCanonJoin w S₂) : S₁ = S₂ := by
+  rcases h1 with ⟨hS₁, hsup1, hanti1, hjp1⟩
+  rcases h2 with ⟨hS₂, hsup2, hanti2, hjp2⟩
+  ext u
+  constructor
+  · intro hu
+    have hle : u ≤ S₂.sup' hS₂ id := hsup2.symm ▸ (hjp1 u hu).1
+    rcases (hjp1 u hu).finset_sup' hS₂ hsup2.le hle with ⟨v, hv, huv⟩
+    have hle2 : v ≤ S₁.sup' hS₁ id := hsup1.symm ▸ (hjp2 v hv).1
+    rcases (hjp2 v hv).finset_sup' hS₁ hsup1.le hle2 with ⟨u', hu', hvu'⟩
+    have heq : u = u' := hanti1 u hu u' hu' (huv.trans hvu')
+    have : u = v := le_antisymm huv (heq ▸ hvu')
+    exact this ▸ hv
+  · intro hu
+    have hle : u ≤ S₁.sup' hS₁ id := hsup1.symm ▸ (hjp2 u hu).1
+    rcases (hjp2 u hu).finset_sup' hS₁ hsup1.le hle with ⟨v, hv, huv⟩
+    have hle2 : v ≤ S₂.sup' hS₂ id := hsup2.symm ▸ (hjp1 v hv).1
+    rcases (hjp1 v hv).finset_sup' hS₂ hsup2.le hle2 with ⟨u', hu', hvu'⟩
+    have heq : u = u' := hanti2 u hu u' hu' (huv.trans hvu')
+    have : u = v := le_antisymm huv (heq ▸ hvu')
+    exact this ▸ hv
+
+lemma exists_isCanonJoin_of_term {X : Type u} (w : FL X) (t : Term X) (ht : mk t = w) :
+    ∃ S : Finset (FL X),
+      IsCanonJoin w S ∧
+      (∀ u ∈ S, (∃ x, u = gen x) ∨ (∃ u₁ u₂, u = u₁ ⊓ u₂ ∧ ¬ u₁ ≤ w ∧ ¬ u₂ ≤ w)) ∧
+      (∀ u ∈ S, ∃ s : Term X, mk s = u ∧ s.size ≤ t.size) := by
+  classical
+  rcases decomp_join w t ht.le with ⟨S0, hS0, hle, hbd, hdich, hsz⟩
+  let S := maxElts S0
+  have hSsub : S ⊆ S0 := Finset.filter_subset _ _
+  rcases hS0 with ⟨s0, hs0⟩
+  rcases exists_maxElts_ge hs0 with ⟨u0, hu0, _⟩
+  have hS : S.Nonempty := ⟨u0, hu0⟩
+  have hsup : S.sup' hS id = w := by
     apply le_antisymm
-    · rw [Finset.sup'_le_iff]
-      intro y hy
-      simp only [J, List.mem_toFinset, List.mem_map] at hy
-      obtain ⟨s, hs, rfl⟩ := hy
-      exact mem_le_joinList hLne hs
-    · rw [list_sup_le]
-      intro s hs
-      exact Finset.le_sup' (f := id) (List.mem_toFinset.mpr (List.mem_map.mpr ⟨s, hs, rfl⟩))
-  have hdrop_ne : ∀ (i : Fin L.length), L.eraseIdx i ≠ [] := by
-    intro i hnil
-    have := congrArg List.length hnil
-    rw [List.length_eraseIdx_of_lt i.isLt] at this
-    simp at this; omega
-  have hdrop_lt : ∀ (i : Fin L.length),
-      (Term.joinList (L.eraseIdx i) (hdrop_ne i)).size < t.size := by
-    intro i
-    have h1 := Term.size_joinList (L.eraseIdx i) (hdrop_ne i)
-    have h2 : (L.map Term.size).sum + L.length = t.size + 1 := Term.flattenSup_size_sum t
-    have hlen : (L.eraseIdx i).length + 1 = L.length := by
-      rw [List.length_eraseIdx_of_lt i.isLt]; omega
-    have hsum : ((L.eraseIdx i).map Term.size).sum + (L[i.val]).size = (L.map Term.size).sum := by
-      have hsplit := list_split_at L i.isLt
-      have herase : L.eraseIdx i = L.take i ++ L.drop (i + 1) := by
-        rw [List.eraseIdx_eq_take_drop_succ]
-      conv_rhs => rw [hsplit]
-      rw [herase, List.map_append, List.map_append, List.map_cons,
-          List.sum_append, List.sum_append, List.sum_cons]
-      omega
-    have hpos := (L[i.val]).size_pos
-    omega
-  have hnot_le_rest : ∀ (i : Fin L.length),
-      ¬ (mk L[i] ≤ mk (Term.joinList (L.eraseIdx i) (hdrop_ne i))) := by
-    intro i hle
-    have ht'w : mk (Term.joinList (L.eraseIdx i) (hdrop_ne i)) = w := by
-      rw [← htw, ← mk_joinList_flattenSup t]
-      apply le_antisymm
-      · rw [list_sup_le]
-        intro s hs
-        exact mem_le_joinList hLne (List.mem_of_mem_eraseIdx hs)
-      · rw [list_sup_le]
-        intro s hs
-        rw [← hL_def] at hs
-        obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp hs
-        by_cases hji : j = i.val
-        · subst hji; exact hle
-        · refine mem_le_joinList (hdrop_ne i) ?_
-          rw [List.eraseIdx_eq_take_drop_succ, List.mem_append]
-          by_cases hlt : j < i.val
-          · left; exact List.mem_take_iff_getElem.mpr ⟨j, by omega, rfl⟩
-          · right
-            have hgt : i.val + 1 ≤ j := by omega
-            exact List.mem_drop_iff_getElem.mpr ⟨j - (i.val + 1), by omega, by congr 1; omega⟩
-    have hge := hmin (Term.joinList (L.eraseIdx i) (hdrop_ne i)) ht'w
-    have hlt := hdrop_lt i
-    omega
-  have hincomp : ∀ (i j : Fin L.length), mk L[i] ≤ mk L[j] → i = j := by
-    intro i j hle
-    by_contra hne
-    apply hnot_le_rest i
-    refine hle.trans (mem_le_joinList (hdrop_ne i) ?_)
-    rw [List.eraseIdx_eq_take_drop_succ, List.mem_append]
-    by_cases hlt : j.val < i.val
-    · left; exact List.mem_take_iff_getElem.mpr ⟨j.val, by omega, rfl⟩
-    · right
-      have hgt : i.val + 1 ≤ j.val := by omega
-      exact List.mem_drop_iff_getElem.mpr ⟨j.val - (i.val + 1), by omega, by congr 1; omega⟩
-  have hcard : 2 ≤ J.card := by
-    have hinj : Function.Injective (fun i : Fin L.length => mk L[i]) := by
-      intro i j h; exact hincomp i j h.le
-    have hsub : (Finset.univ.image (fun i : Fin L.length => mk L[i])) ⊆ J := by
-      intro y hy
-      obtain ⟨i, _, rfl⟩ := Finset.mem_image.mp hy
-      simp only [J, List.mem_toFinset, List.mem_map]
-      exact ⟨L[i], List.getElem_mem i.isLt, rfl⟩
-    calc 2 ≤ L.length := hLlen
-      _ = (Finset.univ : Finset (Fin L.length)).card := by simp
-      _ = (Finset.univ.image (fun i : Fin L.length => mk L[i])).card :=
-          (Finset.card_image_of_injective _ hinj).symm
-      _ ≤ J.card := Finset.card_le_card hsub
-  have hantichain : ∀ a ∈ J, ∀ b ∈ J, a ≤ b → a = b := by
-    intro a ha b hb hab
-    simp only [J, List.mem_toFinset, List.mem_map] at ha hb
-    obtain ⟨sa, hsa, rfl⟩ := ha
-    obtain ⟨sb, hsb, rfl⟩ := hb
-    obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hsa
-    obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp hsb
-    have hij := hincomp ⟨i, hi⟩ ⟨j, hj⟩ hab
-    cases hij; rfl
-  have hsmaller : ∀ a ∈ J, ml a < ml w := by
-    intro a ha
-    simp only [J, List.mem_toFinset, List.mem_map] at ha
-    obtain ⟨s, hs, rfl⟩ := ha
-    have hmlw : ml w = t.size := by
-      obtain ⟨t', ht'w, ht's, hmin'⟩ := exists_min_term w
-      have h1 := hmin t' ht'w
-      have h2 := hmin' t htw
-      omega
-    rw [hmlw]
-    refine (ml_le_size s).trans_lt ?_
-    obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hs
-    have hsum : (L.map Term.size).sum + L.length = t.size + 1 := Term.flattenSup_size_sum t
-    have hsplit := list_split_at L hi
-    have hmem : L[i].size ≤ (L.map Term.size).sum := by
-      conv_rhs => rw [hsplit]
-      rw [List.map_append, List.map_cons, List.sum_append, List.sum_cons]
-      omega
-    omega
-  have hcanon : ∀ a ∈ J, (∃ x, a = gen x) ∨
-      ∃ (M : Finset (FL X)) (hM : M.Nonempty), M.inf' hM id = a ∧ ∀ m ∈ M, ¬ (m ≤ w) := by
-    intro a ha
-    simp only [J, List.mem_toFinset, List.mem_map] at ha
-    obtain ⟨s, hs, rfl⟩ := ha
-    cases s with
-    | var x => left; exact ⟨x, rfl⟩
-    | sup u v => exact absurd rfl (Term.flattenSup_not_sup hs u v)
-    | inf u v =>
-        right
-        set sInf := Term.inf u v with hsInf_def
-        set N := sInf.flattenInf with hN_def
-        have hNne : N ≠ [] := sInf.flattenInf_ne_nil
-        let M : Finset (FL X) := (N.map mk).toFinset
-        have hMne : M.Nonempty := by
-          obtain ⟨m, rest, hN⟩ := List.exists_cons_of_ne_nil hNne
-          exact ⟨mk m, by simp [M, hN]⟩
-        refine ⟨M, hMne, ?_, ?_⟩
-        · have hinf_eq : M.inf' hMne id = mk sInf := by
-            apply le_antisymm
-            · have : ∀ (r : Term X), (∀ m ∈ r.flattenInf, M.inf' hMne id ≤ mk m) →
-                  M.inf' hMne id ≤ mk r := by
-                intro r hr
-                induction r with
-                | var _ => exact hr _ (by simp [Term.flattenInf])
-                | sup _ _ => exact hr _ (by simp [Term.flattenInf])
-                | inf r₁ r₂ ih1 ih2 =>
-                    rw [mk_inf]
-                    exact le_inf (ih1 (fun m hm => hr m (by simp [Term.flattenInf, hm])))
-                      (ih2 (fun m hm => hr m (by simp [Term.flattenInf, hm])))
-              exact this sInf (fun m hm => Finset.inf'_le (f := id)
-                (List.mem_toFinset.mpr (List.mem_map.mpr ⟨m, hm, rfl⟩)))
-            · rw [Finset.le_inf'_iff]
-              intro y hy
-              simp only [M, List.mem_toFinset, List.mem_map] at hy
-              obtain ⟨m, hm, rfl⟩ := hy
-              have : ∀ (r : Term X), m ∈ r.flattenInf → mk r ≤ mk m := by
-                intro r hr
-                induction r with
-                | var _ => simp [Term.flattenInf] at hr; subst hr; exact le_rfl
-                | sup _ _ => simp [Term.flattenInf] at hr; subst hr; exact le_rfl
-                | inf r₁ r₂ ih1 ih2 =>
-                    simp only [Term.flattenInf, List.mem_append] at hr
-                    rw [mk_inf]
-                    rcases hr with h | h
-                    · exact inf_le_left.trans (ih1 h)
-                    · exact inf_le_right.trans (ih2 h)
-              exact this sInf hm
-          exact hinf_eq
-        · intro y hy hle
-          simp only [M, List.mem_toFinset, List.mem_map] at hy
-          obtain ⟨m, hm, rfl⟩ := hy
-          have hms_lt : m.size < sInf.size := by
-            have hNlen : 2 ≤ N.length := by
-              have h1 := u.flattenInf_ne_nil
-              have h2 := v.flattenInf_ne_nil
-              have : N = u.flattenInf ++ v.flattenInf := by simp [N, sInf, Term.flattenInf]
-              rw [this, List.length_append]
-              have := List.length_pos_of_ne_nil h1
-              have := List.length_pos_of_ne_nil h2
-              omega
-            obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.mp hm
-            have hsum : (N.map Term.size).sum + N.length = sInf.size + 1 := Term.flattenInf_size_sum sInf
-            have hsplit := list_split_at N hk
-            have hle_sum : N[k].size + 1 ≤ (N.map Term.size).sum := by
-              conv_rhs => rw [hsplit]
-              rw [List.map_append, List.map_cons, List.sum_append, List.sum_cons]
-              have : 1 ≤ ((N.take k).map Term.size).sum + ((N.drop (k + 1)).map Term.size).sum := by
-                have hlen_rest : 1 ≤ (N.take k).length + (N.drop (k + 1)).length := by
-                  rw [List.length_take, List.length_drop]; omega
-                by_cases htk : 0 < (N.take k).length
-                · obtain ⟨x, xs, hx⟩ := List.exists_cons_of_ne_nil (List.ne_nil_of_length_pos htk)
-                  rw [hx, List.map_cons, List.sum_cons]; have := x.size_pos; omega
-                · obtain ⟨x, xs, hx⟩ := List.exists_cons_of_ne_nil (List.ne_nil_of_length_pos (by omega : 0 < (N.drop (k + 1)).length))
-                  rw [hx, List.map_cons, List.sum_cons]; have := x.size_pos; omega
-              omega
-            omega
-          obtain ⟨i, hi, his⟩ := List.mem_iff_getElem.mp hs
-          set L' := L.set i m with hL'_def
-          have hL'ne : L' ≠ [] := by
-            intro hnil
-            have := congrArg List.length hnil
-            rw [hL'_def, List.length_set, List.length_nil] at this
-            omega
-          have hsm : mk sInf ≤ mk m := by
-            have : ∀ (r : Term X), m ∈ r.flattenInf → mk r ≤ mk m := by
-              intro r hr
-              induction r with
-              | var _ => simp [Term.flattenInf] at hr; subst hr; exact le_rfl
-              | sup _ _ => simp [Term.flattenInf] at hr; subst hr; exact le_rfl
-              | inf r₁ r₂ ih1 ih2 =>
-                  simp only [Term.flattenInf, List.mem_append] at hr
-                  rw [mk_inf]
-                  rcases hr with h | h
-                  · exact inf_le_left.trans (ih1 h)
-                  · exact inf_le_right.trans (ih2 h)
-            exact this sInf hm
-          have ht'w : mk (Term.joinList L' hL'ne) = w := by
-            apply le_antisymm
-            · rw [list_sup_le]
-              intro z hz
-              obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp hz
-              have hjL : j < L.length := by simpa [L'] using hj
-              by_cases hji : j = i
-              · subst hji; simpa [L'] using hle
-              · have hget : L'[j] = L[j] := by
-                  simp only [L']; exact List.getElem_set_ne (Ne.symm hji) (by simpa [L'] using hj)
-                rw [hget, ← htw, ← mk_joinList_flattenSup t]
-                exact mem_le_joinList hLne (List.getElem_mem hjL)
-            · rw [← htw, ← mk_joinList_flattenSup t, list_sup_le]
-              intro z hz
-              rw [← hL_def] at hz
-              obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp hz
-              by_cases hji : j = i
-              · subst hji
-                rw [his]
-                refine hsm.trans (mem_le_joinList hL'ne ?_)
-                exact List.mem_iff_getElem.mpr ⟨j, by simp [L', hj], by simp [L']⟩
-              · refine mem_le_joinList hL'ne ?_
-                exact List.mem_iff_getElem.mpr ⟨j, by simp [L', hj], by
-                  simp only [L']; exact List.getElem_set_ne (Ne.symm hji) (by simp [hj])⟩
-          have hsize_lt : (Term.joinList L' hL'ne).size < t.size := by
-            have h1 := Term.size_joinList L' hL'ne
-            have h2 : (L.map Term.size).sum + L.length = t.size + 1 := Term.flattenSup_size_sum t
-            have hlen' : L'.length = L.length := List.length_set
-            have hsum' : (L'.map Term.size).sum + sInf.size = (L.map Term.size).sum + m.size := by
-              have hsplit := list_split_at L hi
-              have hset : L' = L.take i ++ m :: L.drop (i + 1) := by
-                have hsplit' := list_split_at L' (by rw [hlen']; exact hi)
-                have htake : L'.take i = L.take i := by
-                  refine List.ext_getElem (by simp [L']) fun j hj1 hj2 => ?_
-                  simp only [List.getElem_take, L']
-                  exact List.getElem_set_ne (by simp [L'] at hj1; omega) (by simp [L'] at hj1; simp; omega)
-                have hdrop : L'.drop (i + 1) = L.drop (i + 1) := by
-                  refine List.ext_getElem (by simp [L']) fun j hj1 hj2 => ?_
-                  simp only [List.getElem_drop, L']
-                  exact List.getElem_set_ne (by omega) (by simp at hj2; simp; omega)
-                have hmid : L'[i]'(by rw [hlen']; exact hi) = m := by simp [L']
-                rw [hsplit', htake, hdrop, hmid]
-              rw [hset]
-              conv_rhs => rw [hsplit]
-              rw [his, List.map_append, List.map_append, List.map_cons, List.map_cons,
-                  List.sum_append, List.sum_append, List.sum_cons, List.sum_cons]
-              omega
-            omega
-          have hge := hmin (Term.joinList L' hL'ne) ht'w
-          omega
-  exact ⟨J, hJne, hcard, hsup, hantichain, hsmaller, hcanon⟩
+    · exact Finset.sup'_le hS _ (fun u hu => hbd u (hSsub hu))
+    · rw [← ht]
+      refine hle.trans (Finset.sup'_le ⟨s0, hs0⟩ _ (fun s hs => ?_))
+      rcases exists_maxElts_ge hs with ⟨u, hu, hsu⟩
+      exact hsu.trans (Finset.le_sup' (f := id) hu)
+  have hanti : ∀ u ∈ S, ∀ v ∈ S, u ≤ v → u = v := by
+    intro u hu v hv huv
+    exact (Finset.mem_filter.mp hu).2 v (hSsub hv) huv
+  have hjp : ∀ u ∈ S, IsJoinPrimeBelow w u := by
+    intro u hu
+    rcases hdich u (hSsub hu) with ⟨x, rfl⟩ | ⟨u₁, u₂, rfl, h1, h2⟩
+    · exact IsJoinPrimeBelow.of_gen (hbd _ (hSsub hu))
+    · exact IsJoinPrimeBelow.of_inf (hbd _ (hSsub hu)) h1 h2
+  exact ⟨S, ⟨hS, hsup, hanti, hjp⟩, fun u hu => hdich u (hSsub hu), fun u hu => hsz u (hSsub hu)⟩
 
-/-- Trichotomy for every element of `FL X`: generator, canonical join, or canonical meet. -/
-lemma trichotomy {X : Type v} (w : FL X) :
-    (∃ x, w = gen x) ∨ (∃ J, IsCanonJoin w J) ∨ (∃ M, IsCanonMeet w M) := by
+lemma exists_isCanonJoin {X : Type u} (w : FL X) :
+    ∃ S : Finset (FL X),
+      IsCanonJoin w S ∧
+      (∀ u ∈ S, (∃ x, u = gen x) ∨ (∃ u₁ u₂, u = u₁ ⊓ u₂ ∧ ¬ u₁ ≤ w ∧ ¬ u₂ ≤ w)) := by
+  induction w using ind with | h t =>
+  rcases exists_isCanonJoin_of_term (mk t) t rfl with ⟨S, h1, h2, _⟩
+  exact ⟨S, h1, h2⟩
+
+/-- Canonical joinands of `w : FL X`. -/
+noncomputable def J {X : Type u} (w : FL X) : Finset (FL X) :=
+  Classical.choose (exists_isCanonJoin w)
+
+lemma J_isCanonJoin {X : Type u} (w : FL X) : IsCanonJoin w (J w) :=
+  (Classical.choose_spec (exists_isCanonJoin w)).1
+
+lemma J_dichotomy {X : Type u} (w : FL X) {u : FL X} (hu : u ∈ J w) :
+    (∃ x, u = gen x) ∨ (∃ u₁ u₂, u = u₁ ⊓ u₂ ∧ ¬ u₁ ≤ w ∧ ¬ u₂ ≤ w) :=
+  (Classical.choose_spec (exists_isCanonJoin w)).2 u hu
+
+lemma J_eq_of_isCanonJoin {X : Type u} {w : FL X} {S : Finset (FL X)}
+    (hS : IsCanonJoin w S) : J w = S :=
+  isCanonJoin_unique (J_isCanonJoin w) hS
+
+lemma J_nonempty {X : Type u} (w : FL X) : (J w).Nonempty := (J_isCanonJoin w).1
+
+lemma J_sup' {X : Type u} (w : FL X) : (J w).sup' (J_nonempty w) id = w :=
+  (J_isCanonJoin w).2.1
+
+lemma J_antichain {X : Type u} {w u v : FL X} (hu : u ∈ J w) (hv : v ∈ J w) (h : u ≤ v) :
+    u = v :=
+  (J_isCanonJoin w).2.2.1 u hu v hv h
+
+lemma J_prime {X : Type u} {w u : FL X} (hu : u ∈ J w) : IsJoinPrimeBelow w u :=
+  (J_isCanonJoin w).2.2.2 u hu
+
+lemma J_le {X : Type u} {w u : FL X} (hu : u ∈ J w) : u ≤ w := (J_prime hu).1
+
+lemma J_gen {X : Type u} (x : X) : J (gen x) = {gen x} := by
+  refine J_eq_of_isCanonJoin ⟨Finset.singleton_nonempty _, by simp, ?_, ?_⟩
+  · intro u hu v hv _; simp at hu hv; exact hu.trans hv.symm
+  · intro u hu; simp at hu; subst hu; exact IsJoinPrimeBelow.of_gen le_rfl
+
+lemma J_eq_singleton_iff {X : Type u} {w : FL X} : J w = {w} ↔ (J w).card = 1 := by
+  constructor
+  · intro h; simp [h]
+  · intro h
+    rcases Finset.card_eq_one.mp h with ⟨u, hu⟩
+    have hsup := J_sup' w
+    have : u = w := by simpa [hu] using hsup
+    exact this ▸ hu
+
+lemma J_lt_of_two_le {X : Type u} {w u : FL X} (hcard : 2 ≤ (J w).card) (hu : u ∈ J w) :
+    u < w := by
+  refine lt_of_le_of_ne (J_le hu) (fun heq => ?_)
+  subst heq
+  have : J u = {u} := by
+    ext v
+    simp only [Finset.mem_singleton]
+    exact ⟨fun hv => J_antichain hv hu (J_le hv), fun hv => hv ▸ hu⟩
+  rw [this, Finset.card_singleton] at hcard
+  omega
+
+lemma exists_proper_sup_of_two_le_J {X : Type u} {w : FL X} (hcard : 2 ≤ (J w).card) :
+    ∃ a b : FL X, w = a ⊔ b ∧ a < w ∧ b < w := by
   classical
-  obtain ⟨t, htw, _, hmin⟩ := exists_min_term w
+  rcases J_nonempty w with ⟨a, ha⟩
+  have hne : ((J w).erase a).Nonempty := by
+    have h1 : 1 ≤ ((J w).erase a).card := by
+      rw [Finset.card_erase_of_mem ha]; omega
+    exact Finset.card_pos.mp (by omega)
+  let b := ((J w).erase a).sup' hne id
+  refine ⟨a, b, ?_, J_lt_of_two_le hcard ha, ?_⟩
+  · apply le_antisymm
+    · rw [← J_sup' w]
+      refine Finset.sup'_le (J_nonempty w) _ (fun u hu => ?_)
+      by_cases hua : u = a
+      · exact hua ▸ le_sup_left
+      · exact le_sup_of_le_right (Finset.le_sup' (f := id) (Finset.mem_erase.mpr ⟨hua, hu⟩))
+    · exact sup_le (J_le ha) (Finset.sup'_le hne _ (fun u hu => J_le (Finset.mem_of_mem_erase hu)))
+  · have hble : b ≤ w := Finset.sup'_le hne _ (fun u hu => J_le (Finset.mem_of_mem_erase hu))
+    refine lt_of_le_of_ne hble (fun hbw => ?_)
+    have hab : a ≤ b := hbw ▸ J_le ha
+    rcases (J_prime ha).finset_sup' hne hble hab with ⟨v, hv, hav⟩
+    have hvJ : v ∈ J w := Finset.mem_of_mem_erase hv
+    exact (Finset.ne_of_mem_erase hv) (J_antichain ha hvJ hav).symm
+
+/-- Canonical meetands of `w : FL X`, defined via duality. -/
+noncomputable def M {X : Type u} (w : FL X) : Finset (FL X) := by
+  classical
+  exact (J (dual w)).image dual
+
+lemma mem_M_iff {X : Type u} {w u : FL X} : u ∈ M w ↔ dual u ∈ J (dual w) := by
+  classical
+  simp only [M, Finset.mem_image]
+  exact ⟨fun ⟨v, hv, hvu⟩ => by rw [← hvu, dual_dual]; exact hv,
+         fun h => ⟨dual u, h, dual_dual u⟩⟩
+
+lemma M_card {X : Type u} (w : FL X) : (M w).card = (J (dual w)).card := by
+  classical
+  exact Finset.card_image_of_injective _ dual_injective
+
+lemma M_nonempty {X : Type u} (w : FL X) : (M w).Nonempty := by
+  rcases J_nonempty (dual w) with ⟨u, hu⟩
+  exact ⟨dual u, mem_M_iff.mpr (by simpa using hu)⟩
+
+lemma M_antichain {X : Type u} {w u v : FL X} (hu : u ∈ M w) (hv : v ∈ M w) (h : u ≤ v) :
+    u = v :=
+  dual_injective (J_antichain (mem_M_iff.mp hv) (mem_M_iff.mp hu) (dual_le_dual.mpr h)).symm
+
+lemma M_le {X : Type u} {w u : FL X} (hu : u ∈ M w) : w ≤ u :=
+  dual_le_dual.mp (J_le (mem_M_iff.mp hu))
+
+lemma M_inf' {X : Type u} (w : FL X) : (M w).inf' (M_nonempty w) id = w := by
+  apply le_antisymm
+  · rw [← dual_le_dual, ← J_sup' (dual w)]
+    refine Finset.sup'_le (J_nonempty (dual w)) _ (fun u hu => ?_)
+    have hdu : dual u ∈ M w := mem_M_iff.mpr (by simpa using hu)
+    have h1 : (M w).inf' (M_nonempty w) id ≤ dual u := Finset.inf'_le (f := id) hdu
+    have h2 : dual (dual u) ≤ dual ((M w).inf' (M_nonempty w) id) := dual_le_dual.mpr h1
+    simpa [dual_dual] using h2
+  · exact Finset.le_inf' (M_nonempty w) _ (fun u hu => M_le hu)
+
+lemma M_gen {X : Type u} (x : X) : M (gen x) = {gen x} := by
+  ext u
+  rw [mem_M_iff, dual_gen, J_gen, Finset.mem_singleton, Finset.mem_singleton]
+  exact ⟨fun h => dual_injective (h.trans (dual_gen x).symm), fun h => h ▸ dual_gen x⟩
+
+lemma M_gt_of_two_le {X : Type u} {w u : FL X} (hcard : 2 ≤ (M w).card) (hu : u ∈ M w) :
+    w < u := by
+  rw [M_card] at hcard
+  have hlt := J_lt_of_two_le hcard (mem_M_iff.mp hu)
+  exact lt_of_le_of_ne (dual_le_dual.mp hlt.le) (fun heq => hlt.ne (heq ▸ rfl))
+
+lemma not_both_proper {X : Type u} (w : FL X) : ¬ (2 ≤ (J w).card ∧ 2 ≤ (M w).card) := by
+  rintro ⟨hJ, hM⟩
+  rcases exists_proper_sup_of_two_le_J hJ with ⟨a, b, hab, haw, hbw⟩
+  rw [M_card] at hM
+  rcases exists_proper_sup_of_two_le_J hM with ⟨c', d', hcd', hc', hd'⟩
+  let c := dual c'
+  let d := dual d'
+  have hcd : w = c ⊓ d := by
+    have := congrArg dual hcd'
+    simpa [dual_dual, dual_sup, c, d] using this
+  have hwc : w < c := lt_of_le_of_ne (dual_le_dual.mp (by simpa [c] using hc'.le))
+    (fun h => hc'.ne (by rw [h]; simp [c]))
+  have hwd : w < d := lt_of_le_of_ne (dual_le_dual.mp (by simpa [d] using hd'.le))
+    (fun h => hd'.ne (by rw [h]; simp [d]))
+  have hle : c ⊓ d ≤ a ⊔ b := by rw [← hcd, ← hab]
+  rcases whitman hle with h1 | h2 | h3 | h4
+  · exact hwc.not_ge (hab ▸ h1)
+  · exact hwd.not_ge (hab ▸ h2)
+  · exact haw.not_ge (hcd ▸ h3)
+  · exact hbw.not_ge (hcd ▸ h4)
+
+lemma trichotomy {X : Type u} (w : FL X) :
+    (∃ x, w = gen x) ∨ 2 ≤ (J w).card ∨ 2 ≤ (M w).card := by
+  by_cases hgen : ∃ x, w = gen x
+  · exact Or.inl hgen
+  · by_cases hJ : 2 ≤ (J w).card
+    · exact Or.inr (Or.inl hJ)
+    · right; right
+      have hcard1 : (J w).card = 1 := by
+        have := (J_nonempty w).card_pos; omega
+      have hJw : J w = {w} := J_eq_singleton_iff.mpr hcard1
+      have hwJ : w ∈ J w := by simp [hJw]
+      rcases J_dichotomy w hwJ with hx | ⟨u₁, u₂, heq, h1, h2⟩
+      · exact absurd hx hgen
+      · rw [M_card]
+        by_contra hM
+        have hMc1 : (J (dual w)).card = 1 := by
+          have := (J_nonempty (dual w)).card_pos; omega
+        have hJM : J (dual w) = {dual w} := J_eq_singleton_iff.mpr hMc1
+        have hjp : IsJoinPrimeBelow (dual w) (dual w) := J_prime (by simp [hJM])
+        have hdw : dual w = dual u₁ ⊔ dual u₂ := by rw [heq, dual_inf]
+        rcases hjp.2 (dual u₁) (dual u₂) hdw.symm.le hdw.le with hdu1 | hdu2
+        · exact h1 (dual_le_dual.mp hdu1)
+        · exact h2 (dual_le_dual.mp hdu2)
+
+/-- FJN Lemma 9.13 (join case): an embedding sends every non-generator canonical joinand
+to a canonical joinand of the image. -/
+lemma map_mem_J {X : Type u} {Y : Type v} {σ : LatticeHom (FL X) (FL Y)}
+    (hσ : Function.Injective σ) {w u : FL X} (hu : u ∈ J w) (hng : ¬ ∃ x, u = gen x) :
+    σ u ∈ J (σ w) := by
+  classical
+  rcases J_dichotomy w hu with hx | ⟨u₁, u₂, rfl, h1, h2⟩
+  · exact absurd hx hng
+  · have hle : σ (u₁ ⊓ u₂) ≤ σ w := OrderHomClass.mono σ (J_le hu)
+    have h1' : ¬ σ u₁ ≤ σ w := fun h => h1 (hom_reflects_le hσ h)
+    have h2' : ¬ σ u₂ ≤ σ w := fun h => h2 (hom_reflects_le hσ h)
+    have hjp : IsJoinPrimeBelow (σ w) (σ (u₁ ⊓ u₂)) := by
+      rw [map_inf] at hle ⊢
+      exact IsJoinPrimeBelow.of_inf hle h1' h2'
+    have hle_sup : σ (u₁ ⊓ u₂) ≤ (J (σ w)).sup' (J_nonempty (σ w)) id :=
+      (J_sup' (σ w)).symm ▸ hjp.1
+    rcases hjp.finset_sup' (J_nonempty (σ w)) (J_sup' (σ w)).le hle_sup with ⟨v, hv, huv⟩
+    have himg : ((J w).image σ).Nonempty := (J_nonempty w).image σ
+    have himg_sup : ((J w).image σ).sup' himg id = σ w := by
+      rw [Finset.sup'_image]
+      exact (map_finset_sup' σ (J_nonempty w) id).symm.trans (congrArg σ (J_sup' w))
+    have hvle : v ≤ ((J w).image σ).sup' himg id := himg_sup.symm ▸ J_le hv
+    rcases (J_prime hv).finset_sup' himg himg_sup.le hvle with ⟨y, hy, hvy⟩
+    rcases Finset.mem_image.mp hy with ⟨u', hu', rfl⟩
+    have huu' : u₁ ⊓ u₂ ≤ u' := hom_reflects_le hσ (huv.trans hvy)
+    have heq : u₁ ⊓ u₂ = u' := J_antichain hu hu' huu'
+    have : σ (u₁ ⊓ u₂) = v := le_antisymm huv (heq ▸ hvy)
+    exact this ▸ hv
+
+/-- FJN Lemma 9.13 (meet case), derived via duality. -/
+lemma map_mem_M {X : Type u} {Y : Type v} {σ : LatticeHom (FL X) (FL Y)}
+    (hσ : Function.Injective σ) {w u : FL X} (hu : u ∈ M w) (hng : ¬ ∃ x, u = gen x) :
+    σ u ∈ M (σ w) := by
+  rw [mem_M_iff]
+  have hdu : dual u ∈ J (dual w) := mem_M_iff.mp hu
+  have hng' : ¬ ∃ x, dual u = gen x := fun ⟨x, hx⟩ =>
+    hng ⟨x, dual_injective (hx.trans (dual_gen x).symm)⟩
+  have h := map_mem_J (dualHom_injective hσ) hdu hng'
+  simpa [dualHom_apply, dual_dual] using h
+
+/-! ### Minimum term size and complexity -/
+
+lemma exists_term_size {X : Type u} (w : FL X) : ∃ n : ℕ, ∃ t : Term X, mk t = w ∧ t.size = n := by
+  induction w using ind with | h t => exact ⟨t.size, t, rfl, rfl⟩
+
+open Classical in
+noncomputable def minSize {X : Type u} (w : FL X) : ℕ :=
+  Nat.find (exists_term_size w)
+
+lemma minSize_spec {X : Type u} (w : FL X) :
+    ∃ t : Term X, mk t = w ∧ t.size = minSize w := by
+  classical
+  exact Nat.find_spec (exists_term_size w)
+
+lemma minSize_le {X : Type u} {w : FL X} (t : Term X) (ht : mk t = w) :
+    minSize w ≤ t.size := by
+  classical
+  exact Nat.find_min' (exists_term_size w) ⟨t, ht, rfl⟩
+
+lemma minSize_dual {X : Type u} (w : FL X) : minSize (dual w) = minSize w := by
+  apply le_antisymm
+  · rcases minSize_spec w with ⟨t, ht, hsz⟩
+    rw [← hsz, ← Term.size_dual t]
+    exact minSize_le t.dual (by rw [← dual_mk, ht])
+  · rcases minSize_spec (dual w) with ⟨t, ht, hsz⟩
+    rw [← hsz, ← Term.size_dual t]
+    exact minSize_le t.dual (by rw [← dual_mk, ht, dual_dual])
+
+lemma minSize_lt_of_mem_J {X : Type u} {w u : FL X} (hcard : 2 ≤ (J w).card) (hu : u ∈ J w) :
+    minSize u < minSize w := by
+  rcases minSize_spec w with ⟨t, ht, hsz⟩
   cases t with
-  | var x => left; exact ⟨x, htw.symm⟩
-  | sup s₁ s₂ => right; left; exact isCanonJoin_of_min_sup htw hmin
-  | inf s₁ s₂ =>
-      right; right
-      have htw' : mk (Term.sup s₁.dual s₂.dual) = dual w := by
-        simpa [Term.dual] using congrArg dual htw
-      have hmin' : ∀ t' : Term X, mk t' = dual w → (Term.sup s₁.dual s₂.dual).size ≤ t'.size := by
-        intro t' ht'
-        have ht'' : mk t'.dual = w := by have := congrArg dual ht'; simpa using this
-        have h := hmin t'.dual ht''
-        simpa [Term.dual, Term.size] using h
-      obtain ⟨J, hJ⟩ := isCanonJoin_of_min_sup htw' hmin'
-      refine ⟨J.image dual, (isCanonMeet_iff_dual).mpr ?_⟩
-      have himg : (J.image dual).image dual = J := by
-        ext a; simp
-      rw [himg]; exact hJ
-
-/-- Disjointness of trichotomy cases: a generator cannot be a proper join or meet,
-and no element is both a proper join and a proper meet. -/
-lemma not_gen_of_isCanonJoin {X : Type v} {w : FL X} {J : Finset (FL X)}
-    (hJ : IsCanonJoin w J) : ¬ ∃ x, w = gen x := by
-  rintro ⟨x, rfl⟩
-  obtain ⟨b, hb, hxb⟩ := gen_le_finset_sup J hJ.nonempty hJ.sup_eq.symm.le
-  have hbx : b ≤ gen x := hJ.sup_eq ▸ Finset.le_sup' id hb
-  have hbeqx : b = gen x := le_antisymm hbx hxb
-  -- Since card ≥ 2, pick another c ∈ J, c ≠ b
-  obtain ⟨c, hc, hcb⟩ := Finset.exists_mem_ne (Nat.lt_of_lt_of_le Nat.one_lt_two hJ.card_ge) b
-  have hcb' : c ≤ b := hbeqx ▸ (hJ.sup_eq ▸ Finset.le_sup' id hc)
-  exact hcb (hJ.antichain c hc b hb hcb')
-
-lemma not_gen_of_isCanonMeet {X : Type v} {w : FL X} {M : Finset (FL X)}
-    (hM : IsCanonMeet w M) : ¬ ∃ x, w = gen x := by
-  classical
-  rintro ⟨x, rfl⟩
-  exact not_gen_of_isCanonJoin (isCanonMeet_iff_dual.mp hM) ⟨x, by simp⟩
-
-lemma not_canonJoin_and_canonMeet {X : Type v} {w : FL X} {J M : Finset (FL X)}
-    (hJ : IsCanonJoin w J) (hM : IsCanonMeet w M) : False := by
-  have hle : M.inf' hM.nonempty id ≤ J.sup' hJ.nonempty id := by
-    rw [hM.inf_eq, hJ.sup_eq]
-  rcases whitman_finset_inf_sup M J hM.nonempty hJ.nonempty hle with ⟨m, hm, hmw⟩ | ⟨j, hj, hwj⟩
-  · rw [hJ.sup_eq] at hmw
-    have hm_eq : m = w := le_antisymm hmw (hM.inf_eq ▸ Finset.inf'_le id hm)
-    obtain ⟨m', hm', hne⟩ := Finset.exists_mem_ne (Nat.lt_of_lt_of_le Nat.one_lt_two hM.card_ge) m
-    exact hne (hM.antichain m hm m' hm' (hm_eq ▸ hM.inf_eq ▸ Finset.inf'_le id hm')).symm
-  · rw [hM.inf_eq] at hwj
-    have hj_eq : j = w := le_antisymm (hJ.sup_eq ▸ Finset.le_sup' id hj) hwj
-    obtain ⟨j', hj', hne⟩ := Finset.exists_mem_ne (Nat.lt_of_lt_of_le Nat.one_lt_two hJ.card_ge) j
-    exact hne (hJ.antichain j' hj' j hj (hj_eq ▸ hJ.sup_eq ▸ Finset.le_sup' id hj'))
-
-lemma emb_map_finset_sup' {Y : Type v} {X : Type w} (e : Emb Y X)
-    (S : Finset (FL Y)) (hS : S.Nonempty) [DecidableEq (FL X)] :
-    (S.image e).sup' (hS.image e) id = e (S.sup' hS id) := by
-  classical
-  induction hS using Finset.Nonempty.cons_induction with
-  | singleton a => simp
-  | cons a s has hs ih =>
-      have himg : (Finset.cons a s has).image e = insert (e a) (s.image e) := by
-        ext x; simp
-      rw [Finset.sup'_cons hs, e.map_sup, ← ih]
+  | var x =>
+    rw [mk_var] at ht; subst ht
+    rw [J_gen, Finset.card_singleton] at hcard; omega
+  | inf t₁ t₂ =>
+    rcases exists_proper_sup_of_two_le_J hcard with ⟨a, b, hab, haw, hbw⟩
+    have hle : mk t₁ ⊓ mk t₂ ≤ a ⊔ b := by rw [← mk_inf, ht, ← hab]
+    rcases whitman hle with h1 | h2 | h3 | h4
+    · have heq : mk t₁ = w := le_antisymm (hab ▸ h1) (by rw [← ht, mk_inf]; exact inf_le_left)
+      have := minSize_le t₁ heq
+      simp [Term.size] at hsz; omega
+    · have heq : mk t₂ = w := le_antisymm (hab ▸ h2) (by rw [← ht, mk_inf]; exact inf_le_right)
+      have := minSize_le t₂ heq
+      simp [Term.size] at hsz; omega
+    · exact absurd (ht ▸ h3) haw.not_ge
+    · exact absurd (ht ▸ h4) hbw.not_ge
+  | sup t₁ t₂ =>
+    rw [mk_sup] at ht
+    rcases decomp_join w t₁ (ht ▸ le_sup_left) with ⟨S₁, hS₁, hle1, hbd1, hdich1, hsz1⟩
+    rcases decomp_join w t₂ (ht ▸ le_sup_right) with ⟨S₂, hS₂, hle2, hbd2, hdich2, hsz2⟩
+    classical
+    let S0 := S₁ ∪ S₂
+    let S := maxElts S0
+    have hSsub : S ⊆ S0 := Finset.filter_subset _ _
+    rcases hS₁ with ⟨s1, hs1⟩
+    rcases exists_maxElts_ge (Finset.mem_union_left S₂ hs1) with ⟨u0, hu0, _⟩
+    have hS : S.Nonempty := ⟨u0, hu0⟩
+    have hsup : S.sup' hS id = w := by
       apply le_antisymm
-      · rw [Finset.sup'_le_iff]
-        intro y hy
-        rw [himg, Finset.mem_insert] at hy
-        rcases hy with rfl | hy
-        · exact le_sup_left
-        · exact (Finset.le_sup' (f := id) hy).trans le_sup_right
-      · refine sup_le ?_ ?_
-        · exact Finset.le_sup' (f := id) (by rw [himg]; exact Finset.mem_insert_self _ _)
-        · rw [Finset.sup'_le_iff]
-          intro y hy
-          exact Finset.le_sup' (f := id) (by rw [himg]; exact Finset.mem_insert_of_mem hy)
+      · refine Finset.sup'_le hS _ (fun v hv => ?_)
+        rcases Finset.mem_union.mp (hSsub hv) with h1 | h2
+        · exact hbd1 v h1
+        · exact hbd2 v h2
+      · rw [← ht]
+        refine sup_le ?_ ?_
+        · refine hle1.trans (Finset.sup'_le ⟨s1, hs1⟩ _ (fun s hs => ?_))
+          rcases exists_maxElts_ge (Finset.mem_union_left S₂ hs) with ⟨v, hv, hsv⟩
+          exact hsv.trans (Finset.le_sup' (f := id) hv)
+        · refine hle2.trans (Finset.sup'_le hS₂ _ (fun s hs => ?_))
+          rcases exists_maxElts_ge (Finset.mem_union_right S₁ hs) with ⟨v, hv, hsv⟩
+          exact hsv.trans (Finset.le_sup' (f := id) hv)
+    have hcanon : IsCanonJoin w S := by
+      refine ⟨hS, hsup, fun a ha b hb hab => (Finset.mem_filter.mp ha).2 b (hSsub hb) hab, ?_⟩
+      intro v hv
+      rcases Finset.mem_union.mp (hSsub hv) with h1 | h2
+      · rcases hdich1 v h1 with ⟨x, rfl⟩ | ⟨a, b, rfl, ha, hb⟩
+        · exact IsJoinPrimeBelow.of_gen (hbd1 _ h1)
+        · exact IsJoinPrimeBelow.of_inf (hbd1 _ h1) ha hb
+      · rcases hdich2 v h2 with ⟨x, rfl⟩ | ⟨a, b, rfl, ha, hb⟩
+        · exact IsJoinPrimeBelow.of_gen (hbd2 _ h2)
+        · exact IsJoinPrimeBelow.of_inf (hbd2 _ h2) ha hb
+    have hJS : J w = S := J_eq_of_isCanonJoin hcanon
+    rw [hJS] at hu
+    rcases Finset.mem_union.mp (hSsub hu) with h1 | h2
+    · rcases hsz1 u h1 with ⟨s, hs1, hs2⟩
+      have := minSize_le s hs1
+      simp [Term.size] at hsz; omega
+    · rcases hsz2 u h2 with ⟨s, hs1, hs2⟩
+      have := minSize_le s hs1
+      simp [Term.size] at hsz; omega
 
-lemma emb_map_finset_inf' {Y : Type v} {X : Type w} (e : Emb Y X)
-    (S : Finset (FL Y)) (hS : S.Nonempty) [DecidableEq (FL X)] :
-    (S.image e).inf' (hS.image e) id = e (S.inf' hS id) := by
-  classical
-  induction hS using Finset.Nonempty.cons_induction with
-  | singleton a => simp
-  | cons a s has hs ih =>
-      have himg : (Finset.cons a s has).image e = insert (e a) (s.image e) := by
-        ext x; simp
-      rw [Finset.inf'_cons hs, e.map_inf, ← ih]
-      apply le_antisymm
-      · refine le_inf ?_ ?_
-        · exact Finset.inf'_le (f := id) (by rw [himg]; exact Finset.mem_insert_self _ _)
-        · rw [Finset.le_inf'_iff]
-          intro y hy
-          exact Finset.inf'_le (f := id) (by rw [himg]; exact Finset.mem_insert_of_mem hy)
-      · rw [Finset.le_inf'_iff]
-        intro y hy
-        rw [himg, Finset.mem_insert] at hy
-        rcases hy with rfl | hy
-        · exact inf_le_left
-        · exact inf_le_right.trans (Finset.inf'_le (f := id) hy)
+lemma minSize_lt_of_mem_M {X : Type u} {w u : FL X} (hcard : 2 ≤ (M w).card) (hu : u ∈ M w) :
+    minSize u < minSize w := by
+  rw [← minSize_dual u, ← minSize_dual w]
+  rw [M_card] at hcard
+  exact minSize_lt_of_mem_J hcard (mem_M_iff.mp hu)
 
-/-- **Canonical Joinand Preservation Theorem**:
-Under any lattice embedding `h : FL Y ↪ FL X`, if `w ∈ FL Y` has canonical join `J`,
-then `h w` has a canonical join `J'`, and for every non-generator `a ∈ J`, `h a ∈ J'`! -/
-lemma emb_isCanonJoin {Y : Type v} {X : Type w} (e : Emb Y X) {w : FL Y} {J : Finset (FL Y)}
-    (hJ : IsCanonJoin w J) :
-    ∃ J' : Finset (FL X), IsCanonJoin (e w) J' ∧
-      ∀ a ∈ J, (¬ ∃ y, a = gen y) → e a ∈ J' := by
-  classical
-  have heJ_sup : (J.image e).sup' (hJ.nonempty.image e) id = e w := by
-    rw [emb_map_finset_sup' e J hJ.nonempty, hJ.sup_eq]
-  have heJ_card : 2 ≤ (J.image e).card := by
-    rw [Finset.card_image_of_injective J e.inj]; exact hJ.card_ge
-  have hnot_gen : ¬ ∃ x, e w = gen x := by
-    rintro ⟨x, hx⟩
-    obtain ⟨b, hb, hxb⟩ := gen_le_finset_sup (J.image e) (hJ.nonempty.image e) (hx ▸ heJ_sup.symm.le)
-    obtain ⟨a, ha, rfl⟩ := Finset.mem_image.mp hb
-    have haeq : e a = e w := le_antisymm (e.le_iff.mpr (hJ.sup_eq ▸ Finset.le_sup' id ha)) (hx ▸ hxb)
-    have ha_eq : a = w := e.inj haeq
-    obtain ⟨c, hc, hca⟩ := Finset.exists_mem_ne (Nat.lt_of_lt_of_le Nat.one_lt_two hJ.card_ge) a
-    exact hca (hJ.antichain c hc a ha (ha_eq ▸ hJ.sup_eq ▸ Finset.le_sup' id hc))
-  have hnot_meet : ¬ ∃ M', IsCanonMeet (e w) M' := by
-    rintro ⟨M', hM'⟩
-    have hle : M'.inf' hM'.nonempty id ≤ (J.image e).sup' (hJ.nonempty.image e) id := by
-      rw [hM'.inf_eq, heJ_sup]
-    rcases whitman_finset_inf_sup M' (J.image e) hM'.nonempty (hJ.nonempty.image e) hle with
-      ⟨m, hm, hmw⟩ | ⟨b, hb, hwb⟩
-    · rw [heJ_sup] at hmw
-      have hm_eq : m = e w := le_antisymm hmw (hM'.inf_eq ▸ Finset.inf'_le id hm)
-      obtain ⟨m', hm', hne⟩ := Finset.exists_mem_ne (Nat.lt_of_lt_of_le Nat.one_lt_two hM'.card_ge) m
-      exact hne (hM'.antichain m hm m' hm' (hm_eq ▸ hM'.inf_eq ▸ Finset.inf'_le id hm')).symm
-    · rw [hM'.inf_eq] at hwb
-      obtain ⟨a, ha, rfl⟩ := Finset.mem_image.mp hb
-      have ha_eq : a = w := e.inj (le_antisymm (e.le_iff.mpr (hJ.sup_eq ▸ Finset.le_sup' id ha)) hwb)
-      obtain ⟨c, hc, hca⟩ := Finset.exists_mem_ne (Nat.lt_of_lt_of_le Nat.one_lt_two hJ.card_ge) a
-      exact hca (hJ.antichain c hc a ha (ha_eq ▸ hJ.sup_eq ▸ Finset.le_sup' id hc))
-  rcases trichotomy (e w) with hgen | ⟨J', hJ'⟩ | hmeet
-  · exact absurd hgen hnot_gen
-  · refine ⟨J', hJ', ?_⟩
-    intro a ha hanotgen
-    -- Step 1: `a` is a canonical meet `M.inf' = a` with `∀ m ∈ M, ¬ (m ≤ w)`.
-    rcases hJ.canon_elem a ha with hgen | ⟨M, hM, hMeq, hMnot⟩
-    · exact absurd hgen hanotgen
-    -- Step 2: `e a = (M.image e).inf' ≤ e w = J'.sup'`.
-    have heM_inf : (M.image e).inf' (hM.image e) id = e a := by
-      rw [emb_map_finset_inf' e M hM, hMeq]
-    have hle1 : (M.image e).inf' (hM.image e) id ≤ J'.sup' hJ'.nonempty id := by
-      rw [heM_inf, hJ'.sup_eq]
-      exact e.le_iff.mpr (hJ.sup_eq ▸ Finset.le_sup' id ha)
-    rcases whitman_finset_inf_sup (M.image e) J' (hM.image e) hJ'.nonempty hle1 with
-      ⟨em, hem, hle⟩ | ⟨j', hj', heaj'⟩
-    · obtain ⟨m, hm, rfl⟩ := Finset.mem_image.mp hem
-      rw [hJ'.sup_eq, e.le_iff] at hle
-      exact absurd hle (hMnot m hm)
-    -- Step 3: `j' ∈ J'` satisfies `j' ≤ e w = (J.image e).sup'`, so `∃ a' ∈ J, j' ≤ e a'`.
-    have hj'_le_ea' : ∃ a' ∈ J, j' ≤ e a' := by
-      rcases hJ'.canon_elem j' hj' with ⟨x, rfl⟩ | ⟨N, hN, hNeq, hNnot⟩
-      · obtain ⟨b, hb, hxb⟩ := gen_le_finset_sup (J.image e) (hJ.nonempty.image e)
-          (heJ_sup.symm ▸ hJ'.sup_eq ▸ Finset.le_sup' id hj')
-        obtain ⟨a', ha', rfl⟩ := Finset.mem_image.mp hb
-        exact ⟨a', ha', hxb⟩
-      · have hle2 : N.inf' hN id ≤ (J.image e).sup' (hJ.nonempty.image e) id := by
-          rw [hNeq, heJ_sup]
-          exact hJ'.sup_eq ▸ Finset.le_sup' id hj'
-        rcases whitman_finset_inf_sup N (J.image e) hN (hJ.nonempty.image e) hle2 with
-          ⟨n, hn, hnw⟩ | ⟨b, hb, hj'b⟩
-        · rw [heJ_sup] at hnw; exact absurd hnw (hNnot n hn)
-        · obtain ⟨a', ha', rfl⟩ := Finset.mem_image.mp hb
-          exact ⟨a', ha', hNeq ▸ hj'b⟩
-    obtain ⟨a', ha', hj'a'⟩ := hj'_le_ea'
-    rw [heM_inf] at heaj'
-    have haa' : a ≤ a' := e.le_iff.mp (heaj'.trans hj'a')
-    have ha_eq : a = a' := hJ.antichain a ha a' ha' haa'
-    subst ha_eq
-    have heq : e a = j' := le_antisymm heaj' hj'a'
-    exact heq ▸ hj'
-  · exact absurd hmeet hnot_meet
-
-/-- Dual: Canonical Meetand Preservation! -/
-lemma emb_isCanonMeet {Y : Type v} {X : Type w} (e : Emb Y X) {w : FL Y} {M : Finset (FL Y)}
-    (hM : IsCanonMeet w M) :
-    ∃ M' : Finset (FL X), IsCanonMeet (e w) M' ∧
-      ∀ a ∈ M, (¬ ∃ y, a = gen y) → e a ∈ M' := by
-  classical
-  -- Apply `emb_isCanonJoin` to the dual embedding `dual ∘ e ∘ dual`!
-  let ed : Emb Y X :=
-    { hom :=
-        { toFun := fun a => FL.dual (e (FL.dual a))
-          map_sup' := fun a b => by simp [e.map_inf]
-          map_inf' := fun a b => by simp [e.map_sup] }
-      inj := fun a b hab => by
-        have h1 : e (FL.dual a) = e (FL.dual b) := by
-          have := congrArg FL.dual hab; simpa using this
-        have h2 := e.inj h1
-        have := congrArg FL.dual h2; simpa using this }
-  have hJ := isCanonMeet_iff_dual.mp hM
-  obtain ⟨J', hJ', hpres⟩ := emb_isCanonJoin ed hJ
-  have hedw : ed (FL.dual w) = FL.dual (e w) := by simp [ed]
-  rw [hedw] at hJ'
-  refine ⟨J'.image FL.dual, isCanonMeet_iff_dual.mpr (by
-    have : (J'.image FL.dual).image FL.dual = J' := by ext u; simp
-    rw [this]; exact hJ'), ?_⟩
-  intro a ha hanotgen
-  have hda : FL.dual a ∈ M.image FL.dual := Finset.mem_image_of_mem FL.dual ha
-  have hdanotgen : ¬ ∃ y, FL.dual a = gen y := by
-    rintro ⟨y, hy⟩; apply hanotgen; exact ⟨y, by have := congrArg FL.dual hy; simpa using this⟩
-  have hmem := hpres (FL.dual a) hda hdanotgen
-  have heda : ed (FL.dual a) = FL.dual (e a) := by simp [ed]
-  rw [heda] at hmem
-  exact Finset.mem_image.mpr ⟨FL.dual (e a), hmem, by simp⟩
-
-/-- Uniqueness of canonical joinands (applying `emb_isCanonJoin` to `Emb.id` plus generators!). -/
-lemma isCanonJoin_unique {X : Type v} {w : FL X} {J₁ J₂ : Finset (FL X)}
-    (h₁ : IsCanonJoin w J₁) (h₂ : IsCanonJoin w J₂) : J₁ = J₂ := by
-  ext a
-  constructor
-  · intro ha
-    by_cases hgen : ∃ x, a = gen x
-    · obtain ⟨x, rfl⟩ := hgen
-      obtain ⟨b, hb, hxb⟩ := gen_le_finset_sup J₂ h₂.nonempty (h₂.sup_eq.symm ▸ h₁.sup_eq ▸ Finset.le_sup' id ha)
-      -- Now `b ≤ w = J₁.sup'`
-      have hb_le : ∃ c ∈ J₁, b ≤ c := by
-        rcases h₂.canon_elem b hb with ⟨y, rfl⟩ | ⟨N, hN, hNeq, hNnot⟩
-        · exact gen_le_finset_sup J₁ h₁.nonempty (h₁.sup_eq.symm ▸ h₂.sup_eq ▸ Finset.le_sup' id hb)
-        · have hle : N.inf' hN id ≤ J₁.sup' h₁.nonempty id := by
-            rw [hNeq, h₁.sup_eq]; exact h₂.sup_eq ▸ Finset.le_sup' id hb
-          rcases whitman_finset_inf_sup N J₁ hN h₁.nonempty hle with ⟨n, hn, hnw⟩ | ⟨c, hc, hbc⟩
-          · rw [h₁.sup_eq] at hnw; exact absurd hnw (hNnot n hn)
-          · exact ⟨c, hc, hNeq ▸ hbc⟩
-      obtain ⟨c, hc, hbc⟩ := hb_le
-      have hxc := h₁.antichain (gen x) ha c hc (hxb.trans hbc)
-      subst hxc
-      exact (le_antisymm hxb hbc) ▸ hb
-    · obtain ⟨J', hJ', hpres⟩ := emb_isCanonJoin (Emb.id X) h₁
-      -- Directly run the 3-line sandwich against `J₂`!
-      rcases h₁.canon_elem a ha with h | ⟨M, hM, hMeq, hMnot⟩
-      · exact absurd h hgen
-      · have hle : M.inf' hM id ≤ J₂.sup' h₂.nonempty id := by
-          rw [hMeq, h₂.sup_eq]; exact h₁.sup_eq ▸ Finset.le_sup' id ha
-        rcases whitman_finset_inf_sup M J₂ hM h₂.nonempty hle with ⟨m, hm, hmw⟩ | ⟨b, hb, hab⟩
-        · rw [h₂.sup_eq] at hmw; exact absurd hmw (hMnot m hm)
-        · rw [hMeq] at hab
-          have hb_le : ∃ c ∈ J₁, b ≤ c := by
-            rcases h₂.canon_elem b hb with ⟨y, rfl⟩ | ⟨N, hN, hNeq, hNnot⟩
-            · exact gen_le_finset_sup J₁ h₁.nonempty (h₁.sup_eq.symm ▸ h₂.sup_eq ▸ Finset.le_sup' id hb)
-            · have hle2 : N.inf' hN id ≤ J₁.sup' h₁.nonempty id := by
-                rw [hNeq, h₁.sup_eq]; exact h₂.sup_eq ▸ Finset.le_sup' id hb
-              rcases whitman_finset_inf_sup N J₁ hN h₁.nonempty hle2 with ⟨n, hn, hnw⟩ | ⟨c, hc, hbc⟩
-              · rw [h₁.sup_eq] at hnw; exact absurd hnw (hNnot n hn)
-              · exact ⟨c, hc, hNeq ▸ hbc⟩
-          obtain ⟨c, hc, hbc⟩ := hb_le
-          have hac := h₁.antichain a ha c hc (hab.trans hbc)
-          subst hac
-          exact (le_antisymm hab hbc) ▸ hb
-  · intro ha
-    by_cases hgen : ∃ x, a = gen x
-    · obtain ⟨x, rfl⟩ := hgen
-      obtain ⟨b, hb, hxb⟩ := gen_le_finset_sup J₁ h₁.nonempty (h₁.sup_eq.symm ▸ h₂.sup_eq ▸ Finset.le_sup' id ha)
-      have hb_le : ∃ c ∈ J₂, b ≤ c := by
-        rcases h₁.canon_elem b hb with ⟨y, rfl⟩ | ⟨N, hN, hNeq, hNnot⟩
-        · exact gen_le_finset_sup J₂ h₂.nonempty (h₂.sup_eq.symm ▸ h₁.sup_eq ▸ Finset.le_sup' id hb)
-        · have hle : N.inf' hN id ≤ J₂.sup' h₂.nonempty id := by
-            rw [hNeq, h₂.sup_eq]; exact h₁.sup_eq ▸ Finset.le_sup' id hb
-          rcases whitman_finset_inf_sup N J₂ hN h₂.nonempty hle with ⟨n, hn, hnw⟩ | ⟨c, hc, hbc⟩
-          · rw [h₂.sup_eq] at hnw; exact absurd hnw (hNnot n hn)
-          · exact ⟨c, hc, hNeq ▸ hbc⟩
-      obtain ⟨c, hc, hbc⟩ := hb_le
-      have hxc := h₂.antichain (gen x) ha c hc (hxb.trans hbc)
-      subst hxc
-      exact (le_antisymm hxb hbc) ▸ hb
-    · rcases h₂.canon_elem a ha with h | ⟨M, hM, hMeq, hMnot⟩
-      · exact absurd h hgen
-      · have hle : M.inf' hM id ≤ J₁.sup' h₁.nonempty id := by
-          rw [hMeq, h₁.sup_eq]; exact h₂.sup_eq ▸ Finset.le_sup' id ha
-        rcases whitman_finset_inf_sup M J₁ hM h₁.nonempty hle with ⟨m, hm, hmw⟩ | ⟨b, hb, hab⟩
-        · rw [h₁.sup_eq] at hmw; exact absurd hmw (hMnot m hm)
-        · rw [hMeq] at hab
-          have hb_le : ∃ c ∈ J₂, b ≤ c := by
-            rcases h₁.canon_elem b hb with ⟨y, rfl⟩ | ⟨N, hN, hNeq, hNnot⟩
-            · exact gen_le_finset_sup J₂ h₂.nonempty (h₂.sup_eq.symm ▸ h₁.sup_eq ▸ Finset.le_sup' id hb)
-            · have hle2 : N.inf' hN id ≤ J₂.sup' h₂.nonempty id := by
-                rw [hNeq, h₂.sup_eq]; exact h₁.sup_eq ▸ Finset.le_sup' id hb
-              rcases whitman_finset_inf_sup N J₂ hN h₂.nonempty hle2 with ⟨n, hn, hnw⟩ | ⟨c, hc, hbc⟩
-              · rw [h₂.sup_eq] at hnw; exact absurd hnw (hNnot n hn)
-              · exact ⟨c, hc, hNeq ▸ hbc⟩
-          obtain ⟨c, hc, hbc⟩ := hb_le
-          have hac := h₂.antichain a ha c hc (hab.trans hbc)
-          subst hac
-          exact (le_antisymm hab hbc) ▸ hb
-
-lemma isCanonMeet_unique {X : Type v} {w : FL X} {M₁ M₂ : Finset (FL X)}
-    (h₁ : IsCanonMeet w M₁) (h₂ : IsCanonMeet w M₂) : M₁ = M₂ := by
-  classical
-  have heq := isCanonJoin_unique (isCanonMeet_iff_dual.mp h₁) (isCanonMeet_iff_dual.mp h₂)
-  ext a
-  have := Finset.ext_iff.mp heq (dual a)
-  constructor
-  · intro ha
-    have hmem : dual a ∈ M₂.image dual := this.mp (Finset.mem_image_of_mem dual ha)
-    obtain ⟨b, hb, hba⟩ := Finset.mem_image.mp hmem
-    have : b = a := by have := congrArg dual hba; simpa using this
-    exact this ▸ hb
-  · intro ha
-    have hmem : dual a ∈ M₁.image dual := this.mpr (Finset.mem_image_of_mem dual ha)
-    obtain ⟨b, hb, hba⟩ := Finset.mem_image.mp hmem
-    have : b = a := by have := congrArg dual hba; simpa using this
-    exact this ▸ hb
-
-/-- Canonical depth `cd : FL X → ℕ`, defined by strong recursion on `ml`. -/
-noncomputable def cd {X : Type v} (w : FL X) : ℕ :=
-  open Classical in
-  if _ : ∃ x, w = gen x then 0
-  else if hJ : ∃ J, IsCanonJoin w J then
-    1 + hJ.choose.attach.sup (fun a => cd a.1)
-  else if hM : ∃ M, IsCanonMeet w M then
-    1 + hM.choose.attach.sup (fun a => cd a.1)
+/-- Complexity of an element of `FL X`, equal to the depth of its canonical tree. -/
+noncomputable def complexity {X : Type u} (w : FL X) : ℕ :=
+  if hJ : 2 ≤ (J w).card then
+    1 + (J w).sup (fun u => if minSize u < minSize w then complexity u else 0)
+  else if hM : 2 ≤ (M w).card then
+    1 + (M w).sup (fun u => if minSize u < minSize w then complexity u else 0)
   else 0
-termination_by ml w
-decreasing_by
-  · exact hJ.choose_spec.smaller a.1 a.2
-  · exact hM.choose_spec.smaller a.1 a.2
+termination_by minSize w
 
-lemma cd_gen {X : Type v} (x : X) : cd (gen x) = 0 := by
-  rw [cd]; simp
-
-lemma cd_eq_of_isCanonJoin {X : Type v} {w : FL X} {J : Finset (FL X)}
-    (hJ : IsCanonJoin w J) : cd w = 1 + J.sup cd := by
-  classical
-  rw [cd]
-  have hng : ¬ ∃ x, w = gen x := not_gen_of_isCanonJoin hJ
-  have hex : ∃ J', IsCanonJoin w J' := ⟨J, hJ⟩
-  simp only [hng, ↓reduceDIte, hex]
-  have heq : hex.choose = J := isCanonJoin_unique hex.choose_spec hJ
+lemma complexity_of_proper_J {X : Type u} {w : FL X} (hJ : 2 ≤ (J w).card) :
+    complexity w = 1 + (J w).sup complexity := by
+  rw [complexity, dif_pos hJ]
   congr 1
-  rw [Finset.sup_attach (f := cd)]
-  rw [heq]
+  refine Finset.sup_congr rfl (fun u hu => ?_)
+  rw [if_pos (minSize_lt_of_mem_J hJ hu)]
 
-lemma cd_eq_of_isCanonMeet {X : Type v} {w : FL X} {M : Finset (FL X)}
-    (hM : IsCanonMeet w M) : cd w = 1 + M.sup cd := by
-  classical
-  rw [cd]
-  have hng : ¬ ∃ x, w = gen x := not_gen_of_isCanonMeet hM
-  have hnj : ¬ ∃ J, IsCanonJoin w J := fun ⟨J, hJ⟩ => not_canonJoin_and_canonMeet hJ hM
-  have hex : ∃ M', IsCanonMeet w M' := ⟨M, hM⟩
-  simp only [hng, hnj, ↓reduceDIte, hex]
-  have heq : hex.choose = M := isCanonMeet_unique hex.choose_spec hM
+lemma complexity_of_proper_M {X : Type u} {w : FL X} (hM : 2 ≤ (M w).card) :
+    complexity w = 1 + (M w).sup complexity := by
+  have hnotJ : ¬ 2 ≤ (J w).card := fun hJ => not_both_proper w ⟨hJ, hM⟩
+  rw [complexity, dif_neg hnotJ, dif_pos hM]
   congr 1
-  rw [Finset.sup_attach (f := cd)]
-  rw [heq]
+  refine Finset.sup_congr rfl (fun u hu => ?_)
+  rw [if_pos (minSize_lt_of_mem_M hM hu)]
 
-lemma cd_eq_zero_iff {X : Type v} {w : FL X} : cd w = 0 ↔ ∃ x, w = gen x := by
+lemma complexity_gen {X : Type u} (x : X) : complexity (gen x) = 0 := by
+  have hJ : ¬ 2 ≤ (J (gen x)).card := by rw [J_gen, Finset.card_singleton]; omega
+  have hM : ¬ 2 ≤ (M (gen x)).card := by rw [M_gen, Finset.card_singleton]; omega
+  rw [complexity, dif_neg hJ, dif_neg hM]
+
+lemma complexity_eq_zero_iff {X : Type u} {w : FL X} :
+    complexity w = 0 ↔ ∃ x, w = gen x := by
   constructor
   · intro h
-    rcases trichotomy w with hg | ⟨J, hJ⟩ | ⟨M, hM⟩
-    · exact hg
-    · rw [cd_eq_of_isCanonJoin hJ] at h; omega
-    · rw [cd_eq_of_isCanonMeet hM] at h; omega
-  · rintro ⟨x, rfl⟩; exact cd_gen x
+    rcases trichotomy w with hx | hJ | hM
+    · exact hx
+    · rw [complexity_of_proper_J hJ] at h; omega
+    · rw [complexity_of_proper_M hM] at h; omega
+  · rintro ⟨x, rfl⟩; exact complexity_gen x
 
-/-- **Complexity Theorem**: Every lattice embedding `e : FL Y ↪ FL X` satisfies `cd w ≤ cd (e w)`! -/
-lemma cd_le_emb {Y : Type v} {X : Type w} (e : Emb Y X) (w : FL Y) :
-    cd w ≤ cd (e w) := by
-  rcases trichotomy w with ⟨y, rfl⟩ | ⟨J, hJ⟩ | ⟨M, hM⟩
-  · simp [cd_gen]
-  · obtain ⟨J', hJ', hpres⟩ := emb_isCanonJoin e hJ
-    rw [cd_eq_of_isCanonJoin hJ, cd_eq_of_isCanonJoin hJ']
-    refine Nat.add_le_add_left ?_ 1
-    rw [Finset.sup_le_iff]
-    intro a ha
-    by_cases hgen : ∃ y, a = gen y
-    · obtain ⟨y, rfl⟩ := hgen; simp [cd_gen]
-    · have ih : cd a ≤ cd (e a) := cd_le_emb e a
-      exact ih.trans (Finset.le_sup (f := cd) (hpres a ha hgen))
-  · obtain ⟨M', hM', hpres⟩ := emb_isCanonMeet e hM
-    rw [cd_eq_of_isCanonMeet hM, cd_eq_of_isCanonMeet hM']
-    refine Nat.add_le_add_left ?_ 1
-    rw [Finset.sup_le_iff]
-    intro a ha
-    by_cases hgen : ∃ y, a = gen y
-    · obtain ⟨y, rfl⟩ := hgen; simp [cd_gen]
-    · have ih : cd a ≤ cd (e a) := cd_le_emb e a
-      exact ih.trans (Finset.le_sup (f := cd) (hpres a ha hgen))
-termination_by ml w
-decreasing_by
-  · exact hJ.smaller a ha
-  · exact hM.smaller a ha
+lemma complexity_dual {X : Type u} (w : FL X) : complexity (dual w) = complexity w := by
+  induction hn : minSize w using Nat.strong_induction_on generalizing w with
+  | _ n ih =>
+    rcases trichotomy w with ⟨x, rfl⟩ | hJ | hM
+    · simp [dual_gen, complexity_gen]
+    · have hM' : 2 ≤ (M (dual w)).card := by rw [M_card, dual_dual]; exact hJ
+      rw [complexity_of_proper_M hM', complexity_of_proper_J hJ]
+      congr 1
+      classical
+      have hMeq : M (dual w) = (J w).image dual := by simp [M, dual_dual]
+      rw [hMeq, Finset.sup_image]
+      refine Finset.sup_congr rfl (fun u hu => ?_)
+      exact ih (minSize u) (hn ▸ minSize_lt_of_mem_J hJ hu) u rfl
+    · have hJ' : 2 ≤ (J (dual w)).card := by rw [M_card] at hM; exact hM
+      rw [complexity_of_proper_J hJ', complexity_of_proper_M hM]
+      congr 1
+      classical
+      have hJeq : J (dual w) = (M w).image dual := by
+        ext v; simp only [Finset.mem_image, mem_M_iff]
+        exact ⟨fun h => ⟨dual v, by simpa using h, dual_dual v⟩,
+          fun ⟨a, ha, hav⟩ => hav ▸ ha⟩
+      rw [hJeq, Finset.sup_image]
+      refine Finset.sup_congr rfl (fun u hu => ?_)
+      exact ih (minSize u) (hn ▸ minSize_lt_of_mem_M hM hu) u rfl
 
-/-- For any finite generator type `X` (in particular `Fin 3`), `{ w : FL X | cd w ≤ D }` is finite! -/
-lemma finite_cd_le {X : Type v} [Finite X] (D : ℕ) :
-    { w : FL X | cd w ≤ D }.Finite := by
+/-- Theorem B: an embedding between free lattices never lowers complexity. -/
+lemma complexity_le_map {X : Type u} {Y : Type v} {φ : LatticeHom (FL X) (FL Y)}
+    (hφ : Function.Injective φ) (w : FL X) : complexity w ≤ complexity (φ w) := by
+  have stepJ : ∀ (n : ℕ) (ψ : LatticeHom (FL X) (FL Y)) (hψ : Function.Injective ψ)
+      (ih : ∀ m < n, ∀ (a : FL X), complexity a = m →
+        ∀ (ρ : LatticeHom (FL X) (FL Y)), Function.Injective ρ → m ≤ complexity (ρ a))
+      (a : FL X), complexity a = n → 2 ≤ (J a).card → n ≤ complexity (ψ a) := by
+    intro n ψ hψ ih a hn hJ
+    have hng_ψa : ¬ ∃ y, ψ a = gen y := by
+      rintro ⟨y, hy⟩
+      rcases gen_in_range ψ hy.symm with ⟨x, hx⟩
+      have hax : a = gen x := hψ (hy.trans hx)
+      subst hax
+      rw [J_gen, Finset.card_singleton] at hJ; omega
+    have hpos : 1 ≤ complexity (ψ a) := by
+      have hne : complexity (ψ a) ≠ 0 := fun h0 => hng_ψa (complexity_eq_zero_iff.mp h0)
+      omega
+    by_cases h1 : n ≤ 1
+    · omega
+    · have hsup_eq : (J a).sup complexity = n - 1 := by
+        rw [complexity_of_proper_J hJ] at hn; omega
+      obtain ⟨u, hu, hmax⟩ := Finset.exists_max_image (J a) complexity (J_nonempty a)
+      have huc : complexity u = n - 1 := le_antisymm
+        (hsup_eq ▸ Finset.le_sup (f := complexity) hu)
+        (hsup_eq ▸ Finset.sup_le (fun v hv => hmax v hv))
+      have hng_u : ¬ ∃ x, u = gen x := fun hx => by
+        have := complexity_eq_zero_iff.mpr hx; omega
+      have hψu : ψ u ∈ J (ψ a) := map_mem_J hψ hu hng_u
+      have hψu_ne : ψ u ≠ ψ a := fun heq => (J_lt_of_two_le hJ hu).ne (hψ heq)
+      have hJψ : 2 ≤ (J (ψ a)).card := by
+        by_contra hlt
+        have hc1 : (J (ψ a)).card = 1 := by have := (J_nonempty (ψ a)).card_pos; omega
+        rw [J_eq_singleton_iff.mpr hc1, Finset.mem_singleton] at hψu
+        exact hψu_ne hψu
+      rw [complexity_of_proper_J hJψ]
+      have hih : n - 1 ≤ complexity (ψ u) := ih (n - 1) (by omega) u huc ψ hψ
+      have hle_sup : complexity (ψ u) ≤ (J (ψ a)).sup complexity :=
+        Finset.le_sup (f := complexity) hψu
+      omega
+  suffices ∀ n : ℕ, ∀ (a : FL X), complexity a = n →
+      ∀ (ψ : LatticeHom (FL X) (FL Y)), Function.Injective ψ → n ≤ complexity (ψ a) from
+    this (complexity w) w rfl φ hφ
+  intro n
+  induction n using Nat.strong_induction_on with
+  | _ n ih =>
+    intro a hn ψ hψ
+    rcases trichotomy a with ⟨x, rfl⟩ | hJ | hM
+    · rw [← hn, complexity_gen]; exact Nat.zero_le _
+    · exact stepJ n ψ hψ ih a hn hJ
+    · have hJ' : 2 ≤ (J (dual a)).card := M_card a ▸ hM
+      have hnd : complexity (dual a) = n := (complexity_dual a).trans hn
+      have h := stepJ n (dualHom ψ) (dualHom_injective hψ) ih (dual a) hnd hJ'
+      simpa [dualHom_apply, dual_dual, complexity_dual] using h
+
+/-- Lemma 2.9 (Finiteness): for finite `X`, only finitely many elements of `FL X`
+have complexity at most `n`. -/
+lemma finite_complexity_le {X : Type u} [Finite X] (n : ℕ) :
+    {w : FL X | complexity w ≤ n}.Finite := by
   classical
-  induction D with
+  induction n with
   | zero =>
-      have hsub : { w : FL X | cd w ≤ 0 } ⊆ Set.range (gen : X → FL X) := by
-        intro w hw
-        have h0 : cd w = 0 := Nat.le_zero.mp hw
-        obtain ⟨x, rfl⟩ := cd_eq_zero_iff.mp h0
-        exact ⟨x, rfl⟩
-      exact (Set.finite_range gen).subset hsub
-  | succ D ih =>
-      let S : Finset (FL X) := ih.toFinset
-      let P : Finset (Finset (FL X)) := S.powerset.filter Finset.Nonempty
-      let supSet : Set (FL X) :=
-        Set.range (fun p : P => p.1.sup' (Finset.mem_filter.mp p.2).2 id)
-      let infSet : Set (FL X) :=
-        Set.range (fun p : P => p.1.inf' (Finset.mem_filter.mp p.2).2 id)
-      have hfin : ((S : Set (FL X)) ∪ supSet ∪ infSet).Finite := by
-        refine ((Finset.finite_toSet S).union ?_).union ?_
-        · exact Set.finite_range _
-        · exact Set.finite_range _
-      refine hfin.subset fun w hw => ?_
-      change cd w ≤ D + 1 at hw
-      rcases trichotomy w with ⟨x, rfl⟩ | ⟨J, hJ⟩ | ⟨M, hM⟩
-      · left; left
-        rw [Finset.mem_coe, Set.Finite.mem_toFinset]
-        change cd (gen x) ≤ D
-        simp [cd_gen]
-      · left; right
-        have hJmem : J ∈ P := by
-          rw [Finset.mem_filter, Finset.mem_powerset]
-          refine ⟨fun a ha => ?_, hJ.nonempty⟩
-          rw [Set.Finite.mem_toFinset]
-          have hcd := cd_eq_of_isCanonJoin hJ
-          have hle : cd a ≤ J.sup cd := Finset.le_sup (f := cd) ha
-          change cd a ≤ D; omega
-        exact ⟨⟨J, hJmem⟩, hJ.sup_eq⟩
-      · right
-        have hMmem : M ∈ P := by
-          rw [Finset.mem_filter, Finset.mem_powerset]
-          refine ⟨fun a ha => ?_, hM.nonempty⟩
-          rw [Set.Finite.mem_toFinset]
-          have hcd := cd_eq_of_isCanonMeet hM
-          have hle : cd a ≤ M.sup cd := Finset.le_sup (f := cd) ha
-          change cd a ≤ D; omega
-        exact ⟨⟨M, hMmem⟩, hM.inf_eq⟩
+    refine (Set.finite_range (gen : X → FL X)).subset (fun w hw => ?_)
+    rcases complexity_eq_zero_iff.mp (Nat.le_zero.mp hw) with ⟨x, rfl⟩
+    exact ⟨x, rfl⟩
+  | succ n ih =>
+    let F : Finset (FL X) := ih.toFinset
+    let P : Finset (Finset (FL X)) := F.powerset.filter Finset.Nonempty
+    let Sgen : Set (FL X) := Set.range (gen : X → FL X)
+    let Ssup : Set (FL X) :=
+      (fun A : {A // A ∈ P} => A.1.sup' (Finset.mem_filter.mp A.2).2 id) '' Set.univ
+    let Sinf : Set (FL X) :=
+      (fun A : {A // A ∈ P} => A.1.inf' (Finset.mem_filter.mp A.2).2 id) '' Set.univ
+    have hfin : (Sgen ∪ Ssup ∪ Sinf).Finite :=
+      ((Set.finite_range _).union (Set.finite_univ.image _)).union (Set.finite_univ.image _)
+    refine hfin.subset (fun w hw => ?_)
+    have hwle : complexity w ≤ n + 1 := hw
+    rcases trichotomy w with ⟨x, rfl⟩ | hJ | hM
+    · exact Or.inl (Or.inl ⟨x, rfl⟩)
+    · left; right
+      have hsub : J w ⊆ F := fun u hu => by
+        rw [Set.Finite.mem_toFinset]
+        have h1 : complexity u ≤ (J w).sup complexity := Finset.le_sup (f := complexity) hu
+        have h2 : complexity w = 1 + (J w).sup complexity := complexity_of_proper_J hJ
+        change complexity u ≤ n
+        omega
+      refine ⟨⟨J w, Finset.mem_filter.mpr ⟨Finset.mem_powerset.mpr hsub, J_nonempty w⟩⟩,
+        Set.mem_univ _, J_sup' w⟩
+    · right
+      have hsub : M w ⊆ F := fun u hu => by
+        rw [Set.Finite.mem_toFinset]
+        have h1 : complexity u ≤ (M w).sup complexity := Finset.le_sup (f := complexity) hu
+        have h2 : complexity w = 1 + (M w).sup complexity := complexity_of_proper_M hM
+        change complexity u ≤ n
+        omega
+      refine ⟨⟨M w, Finset.mem_filter.mpr ⟨Finset.mem_powerset.mpr hsub, M_nonempty w⟩⟩,
+        Set.mem_univ _, M_inf' w⟩
 
 end FL
 
-/-- Any lattice in `Type u` satisfying `IsFreeOn f` for `f : X → L` (`X : Type u`) is `≃o FL X`. -/
-noncomputable def orderIsoFLSame {X L : Type u} [Lattice L] {f : X → L}
-    (hf : IsFreeOn f) : L ≃o FL X := by
-  let φ : LatticeHom L (FL X) := (hf (FL X) FL.gen).choose
-  have hφ : ∀ x, φ (f x) = FL.gen x := (hf (FL X) FL.gen).choose_spec.1
-  let ψ : LatticeHom (FL X) L := FL.evalHom f
-  have h1 : ψ.comp φ = LatticeHom.id L := by
-    have huniq := (hf L f).choose_spec.2
-    have hcomp : ∀ x, (ψ.comp φ) (f x) = f x := by intro x; simp [ψ, hφ x]
-    have hid : ∀ x, (LatticeHom.id L) (f x) = f x := fun _ => rfl
-    exact (huniq _ hcomp).trans (huniq _ hid).symm
-  have h2 : φ.comp ψ = LatticeHom.id (FL X) := by
-    refine FL.hom_ext fun y => ?_; simp [ψ, hφ y]
-  exact OrderIso.ofHomInv
-    ⟨φ, OrderHomClass.monotone φ⟩ ⟨ψ, OrderHomClass.monotone ψ⟩
-    (by ext y; exact DFunLike.congr_fun h2 y)
-    (by ext a; exact DFunLike.congr_fun h1 a)
+/-! ### Part 3: Self-embeddings of `FL (Fin 3)` and Lemmas 6.10, 6.11, 1, 2, 3 -/
 
-/-- Any lattice in `Type u` satisfying `IsFreeOn f` for `f : X → L` (`X : Type 0`) is `≃o FL X`. -/
-noncomputable def orderIsoFLZero {X : Type 0} {L : Type u} [Lattice L] {f : X → L}
-    (hf : IsFreeOn f) : L ≃o FL X := by
-  let eUL : X ≃ ULift.{u, 0} X := Equiv.ulift.symm
-  let isoUL : FL X ≃o FL (ULift.{u, 0} X) := FL.mapEquiv eUL
-  let φ : LatticeHom L (FL (ULift.{u, 0} X)) := (hf (FL (ULift.{u, 0} X)) (FL.gen ∘ eUL)).choose
-  have hφ : ∀ x, φ (f x) = FL.gen (eUL x) :=
-    (hf (FL (ULift.{u, 0} X)) (FL.gen ∘ eUL)).choose_spec.1
-  let ψ : LatticeHom (FL (ULift.{u, 0} X)) L := FL.evalHom (f ∘ eUL.symm)
-  have h1 : ψ.comp φ = LatticeHom.id L := by
-    have huniq := (hf L f).choose_spec.2
-    have hcomp : ∀ x, (ψ.comp φ) (f x) = f x := by intro x; simp [ψ, hφ x]
-    have hid : ∀ x, (LatticeHom.id L) (f x) = f x := fun _ => rfl
-    exact (huniq _ hcomp).trans (huniq _ hid).symm
-  have h2 : φ.comp ψ = LatticeHom.id (FL (ULift.{u, 0} X)) := by
-    refine FL.hom_ext fun y => ?_; simp [ψ, hφ (eUL.symm y)]
-  let iso1 : L ≃o FL (ULift.{u, 0} X) := OrderIso.ofHomInv
-    ⟨φ, OrderHomClass.monotone φ⟩ ⟨ψ, OrderHomClass.monotone ψ⟩
-    (by ext y; exact DFunLike.congr_fun h2 y)
-    (by ext a; exact DFunLike.congr_fun h1 a)
-  exact iso1.trans isoUL.symm
+namespace Free3
 
-end FreeLattice
+abbrev FL3 := FL (Fin 3)
 
+def x0 : FL3 := FL.gen 0
+def y0 : FL3 := FL.gen 1
+def z0 : FL3 := FL.gen 2
+def top3 : FL3 := x0 ⊔ y0 ⊔ z0
+def bot3 : FL3 := x0 ⊓ y0 ⊓ z0
 
-/-! ### Section 3: From an infinite ascending chain in `FL X` to a coherent triple in `FL (Fin 3)` -/
-
-section CoherentTriple
-
-open FL
-
-/-- Infinite pigeonhole principle on a finite subset `S ⊆ α`: any sequence `f : ℕ → α`
-landing in `S` has a constant strictly increasing subsequence. -/
-lemma exists_const_subseq_of_finite {α : Type*} {S : Set α} (hS : S.Finite)
-    (f : ℕ → α) (hf : ∀ n, f n ∈ S) :
-    ∃ sub : ℕ → ℕ, StrictMono sub ∧ ∀ i j, f (sub i) = f (sub j) := by
-  classical
-  have : Finite S := hS.to_subtype
-  let g : ℕ → S := fun n => ⟨f n, hf n⟩
-  obtain ⟨y, hyinf⟩ := Finite.exists_infinite_fiber g
-  have hex : ∀ m : ℕ, ∃ k > m, f k = y.1 := by
-    intro m
-    have hnot : ¬ (g ⁻¹' {y} ⊆ Set.Iic m) := fun hsub =>
-      (Set.infinite_coe_iff.mp hyinf) ((Set.finite_Iic m).subset hsub)
-    rw [Set.not_subset] at hnot
-    obtain ⟨k, hk, hkm⟩ := hnot
-    exact ⟨k, by simp at hkm; omega, congrArg Subtype.val hk⟩
-  let next : ℕ → ℕ := fun m => (hex m).choose
-  have hnext_gt : ∀ m, m < next m := fun m => (hex m).choose_spec.1
-  have hnext_eq : ∀ m, f (next m) = y.1 := fun m => (hex m).choose_spec.2
-  let sub : ℕ → ℕ := fun n => Nat.rec (next 0) (fun _ prev => next prev) n
-  have hmono : StrictMono sub := strictMono_nat_of_lt_succ (fun n => hnext_gt (sub n))
-  have hconst : ∀ i, f (sub i) = y.1 := by
-    intro i; cases i with
-    | zero => exact hnext_eq 0
-    | succ i => exact hnext_eq (sub i)
-  exact ⟨sub, hmono, fun i j => (hconst i).trans (hconst j).symm⟩
-
-/-- A lattice embedding is proper if it is not surjective. -/
-def IsProper {Y : Type v} {X : Type w} (e : Emb Y X) : Prop :=
-  ¬ Function.Surjective e
-
-/-- Given an infinite strictly ascending chain of sublattices of `FL X` each order-isomorphic
-to `FL (Fin 3)`, there exist three proper self-embeddings `Θ₀, Θ₁, Θ₂ : Emb (Fin 3) (Fin 3)`
-such that `Θ₁ ∘ Θ₀ = Θ₀` and `Θ₂ ∘ Θ₁ = Θ₁`. -/
-lemma exists_coherent_triple {X : Type u} (chain : ℕ → Sublattice (FL X))
-    (hstrict : StrictMono chain) (hiso : ∀ k, Nonempty (↥(chain k) ≃o FL (Fin 3))) :
-    ∃ Θ₀ Θ₁ Θ₂ : Emb (Fin 3) (Fin 3),
-      IsProper Θ₀ ∧ IsProper Θ₁ ∧ IsProper Θ₂ ∧
-      (∀ u, Θ₁ (Θ₀ u) = Θ₀ u) ∧ (∀ u, Θ₂ (Θ₁ u) = Θ₁ u) := by
-  classical
-  let φ : ∀ k, FL (Fin 3) ≃o ↥(chain k) := fun k => (hiso k).some.symm
-  let E : ℕ → Emb (Fin 3) X := fun k =>
-    { hom :=
-        { toFun := fun u => (φ k u : FL X)
-          map_sup' := fun a b => by
-            rw [OrderIso.map_sup]; rfl
-          map_inf' := fun a b => by
-            rw [OrderIso.map_inf]; rfl }
-      inj := fun a b hab => (φ k).injective (Subtype.ext hab) }
-  -- Helper: transition embedding `transEmb hjk : Emb (Fin 3) (Fin 3)` for `j < k`!
-  let transEmb : ∀ {j k : ℕ}, j < k → Emb (Fin 3) (Fin 3) := fun {j k} hjk =>
-    { hom :=
-        { toFun := fun u => (φ k).symm ⟨E j u, hstrict.monotone (le_of_lt hjk) (φ j u).2⟩
-          map_sup' := fun a b => by
-            apply (φ k).injective
-            apply Subtype.ext
-            simp only [OrderIso.map_sup, OrderIso.apply_symm_apply]
-            exact (E j).map_sup a b
-          map_inf' := fun a b => by
-            apply (φ k).injective
-            apply Subtype.ext
-            simp only [OrderIso.map_inf, OrderIso.apply_symm_apply]
-            exact (E j).map_inf a b }
-      inj := fun a b hab => by
-        have h1 := congrArg (fun u => ((φ k u : ↥(chain k)) : FL X)) hab
-        change ((φ k ((φ k).symm ⟨E j a, _⟩) : ↥(chain k)) : FL X) =
-          ((φ k ((φ k).symm ⟨E j b, _⟩) : ↥(chain k)) : FL X) at h1
-        rw [OrderIso.apply_symm_apply, OrderIso.apply_symm_apply] at h1
-        exact (E j).inj h1 }
-  have htrans_eval : ∀ {j k : ℕ} (hjk : j < k) (u : FL (Fin 3)),
-      E k (transEmb hjk u) = E j u := by
-    intro j k hjk u
-    change ((φ k ((φ k).symm ⟨E j u, _⟩) : ↥(chain k)) : FL X) = E j u
-    rw [OrderIso.apply_symm_apply]
-  have htrans_proper : ∀ {j k : ℕ} (hjk : j < k), IsProper (transEmb hjk) := by
-    intro j k hjk hsurj
-    have hlt : chain j < chain k := hstrict hjk
-    have hne : chain j ≠ chain k := ne_of_lt hlt
-    have hsub : chain k ≤ chain j := by
-      intro y hy
-      obtain ⟨u, hu⟩ := hsurj ((φ k).symm ⟨y, hy⟩)
-      have h1 := congrArg (fun v => ((φ k v : ↥(chain k)) : FL X)) hu
-      simp only [OrderIso.apply_symm_apply] at h1
-      change E k (transEmb hjk u) = y at h1
-      rw [htrans_eval hjk u] at h1
-      rw [← h1]
-      exact (φ j u).2
-    exact hne (le_antisymm (le_of_lt hlt) hsub)
-  -- Extraction lemma: given `m₀` and strictly increasing `s` with `m₀ < s 0`,
-  -- extract `sub` strictly increasing so `transEmb` from `m₀` to `s (sub a)` is constant!
-  have hstep : ∀ (m₀ : ℕ) (s : ℕ → ℕ) (hs : StrictMono s) (hm₀ : m₀ < s 0),
-      ∃ sub : ℕ → ℕ, StrictMono sub ∧
-        ∀ a b : ℕ, ∀ i : Fin 3,
-          transEmb (lt_of_lt_of_le hm₀ (hs.monotone (Nat.zero_le (sub a)))) (gen i) =
-          transEmb (lt_of_lt_of_le hm₀ (hs.monotone (Nat.zero_le (sub b)))) (gen i) := by
-    intro m₀ s hs hm₀
-    let D : ℕ := max (cd (E m₀ (gen 0))) (max (cd (E m₀ (gen 1))) (cd (E m₀ (gen 2))))
-    let S : Set (FL (Fin 3)) := { u | cd u ≤ D }
-    have hSfin : S.Finite := finite_cd_le D
-    have hS3fin : (S ×ˢ S ×ˢ S).Finite := hSfin.prod (hSfin.prod hSfin)
-    let pre : ℕ → Fin 3 → FL (Fin 3) := fun n i =>
-      transEmb (lt_of_lt_of_le hm₀ (hs.monotone (Nat.zero_le n))) (gen i)
-    have hpre_mem : ∀ n i, pre n i ∈ S := by
-      intro n i
-      change cd (pre n i) ≤ D
-      have hle : cd (pre n i) ≤ cd (E (s n) (pre n i)) := cd_le_emb (E (s n)) (pre n i)
-      rw [htrans_eval (lt_of_lt_of_le hm₀ (hs.monotone (Nat.zero_le n))) (gen i)] at hle
-      fin_cases i
-      · exact hle.trans (le_max_left _ _)
-      · exact hle.trans ((le_max_left _ _).trans (le_max_right _ _))
-      · exact hle.trans ((le_max_right _ _).trans (le_max_right _ _))
-    let f : ℕ → FL (Fin 3) × FL (Fin 3) × FL (Fin 3) := fun n => (pre n 0, pre n 1, pre n 2)
-    have hf : ∀ n, f n ∈ S ×ˢ S ×ˢ S := fun n => ⟨hpre_mem n 0, hpre_mem n 1, hpre_mem n 2⟩
-    obtain ⟨sub, hsub_mono, hsub_const⟩ := exists_const_subseq_of_finite hS3fin f hf
-    refine ⟨sub, hsub_mono, fun a b i => ?_⟩
-    have h := hsub_const a b
-    fin_cases i
-    · exact congrArg Prod.fst h
-    · exact congrArg (fun p => p.2.1) h
-    · exact congrArg (fun p => p.2.2) h
-  -- Step 1: m₀ = 0, s₁ = (· + 1)
-  let s₁ : ℕ → ℕ := fun k => k + 1
-  have hs₁ : StrictMono s₁ := fun _ _ h => Nat.add_lt_add_right h 1
-  obtain ⟨sub₁, hsub₁, hconst₁⟩ := hstep 0 s₁ hs₁ (by simp [s₁])
-  let t₁ : ℕ → ℕ := s₁ ∘ sub₁
-  have ht₁ : StrictMono t₁ := hs₁.comp hsub₁
-  let n₀ := 0
-  let n₁ := t₁ 0
-  have hn₀₁ : n₀ < n₁ := by simp [n₀, n₁, t₁, s₁]
-  -- Step 2: m₀ = n₁, s₂ = fun k => t₁ (k + 1)
-  let s₂ : ℕ → ℕ := fun k => t₁ (k + 1)
-  have hs₂ : StrictMono s₂ := fun a b h => ht₁ (Nat.add_lt_add_right h 1)
-  have hn₁_s₂ : n₁ < s₂ 0 := ht₁ (by omega)
-  obtain ⟨sub₂, hsub₂, hconst₂⟩ := hstep n₁ s₂ hs₂ hn₁_s₂
-  let t₂ : ℕ → ℕ := s₂ ∘ sub₂
-  have ht₂ : StrictMono t₂ := hs₂.comp hsub₂
-  let n₂ := t₂ 0
-  let n₃ := t₂ 1
-  have hn₁₂ : n₁ < n₂ := lt_of_lt_of_le hn₁_s₂ (hs₂.monotone (Nat.zero_le _))
-  have hn₂₃ : n₂ < n₃ := ht₂ (by omega)
-  let Θ₀ := transEmb (lt_trans (lt_trans hn₀₁ hn₁₂) hn₂₃)
-  let Θ₁ := transEmb (lt_trans hn₁₂ hn₂₃)
-  let Θ₂ := transEmb hn₂₃
-  have hΘ₁₀ : ∀ u, Θ₁ (Θ₀ u) = Θ₀ u := by
-    have heq : Θ₁.hom.comp Θ₀.hom = Θ₀.hom := by
-      refine hom_ext fun i => ?_
-      change Θ₁ (Θ₀ (gen i)) = Θ₀ (gen i)
-      have h_eq_pre : Θ₀ (gen i) = transEmb hn₀₁ (gen i) := (hconst₁ 0 (sub₂ 1 + 1) i).symm
-      apply (E n₃).inj
-      rw [htrans_eval (lt_trans hn₁₂ hn₂₃) (Θ₀ (gen i)),
-          htrans_eval (lt_trans (lt_trans hn₀₁ hn₁₂) hn₂₃) (gen i),
-          h_eq_pre, htrans_eval hn₀₁ (gen i)]
-    intro u; exact DFunLike.congr_fun heq u
-  have hΘ₂₁ : ∀ u, Θ₂ (Θ₁ u) = Θ₁ u := by
-    have heq : Θ₂.hom.comp Θ₁.hom = Θ₁.hom := by
-      refine hom_ext fun i => ?_
-      change Θ₂ (Θ₁ (gen i)) = Θ₁ (gen i)
-      have h_eq_pre : Θ₁ (gen i) = transEmb hn₁₂ (gen i) := (hconst₂ 0 1 i).symm
-      apply (E n₃).inj
-      rw [htrans_eval hn₂₃ (Θ₁ (gen i)),
-          htrans_eval (lt_trans hn₁₂ hn₂₃) (gen i),
-          h_eq_pre, htrans_eval hn₁₂ (gen i)]
-    intro u; exact DFunLike.congr_fun heq u
-  exact ⟨Θ₀, Θ₁, Θ₂,
-    htrans_proper (lt_trans (lt_trans hn₀₁ hn₁₂) hn₂₃),
-    htrans_proper (lt_trans hn₁₂ hn₂₃),
-    htrans_proper hn₂₃, hΘ₁₀, hΘ₂₁⟩
-
-end CoherentTriple
-
-/-! ### Section 4: Splitting Theorems & Power Above/Below Identity in `FL (Fin 3)` -/
-
-section FL3Analysis
-
-open FL
-
-abbrev x0 : FL (Fin 3) := gen 0
-abbrev x1 : FL (Fin 3) := gen 1
-abbrev x2 : FL (Fin 3) := gen 2
-
-lemma FL3_le_top (u : FL (Fin 3)) : u ≤ x0 ⊔ x1 ⊔ x2 := by
-  obtain ⟨t, rfl⟩ := mk_surjective u
+lemma le_top3 (w : FL3) : w ≤ top3 := by
+  induction w using FL.ind with | h t =>
   induction t with
-  | var i =>
-      fin_cases i
-      · exact le_sup_left.trans le_sup_left
-      · exact le_sup_right.trans le_sup_left
-      · exact le_sup_right
-  | sup s t ihs iht => rw [mk_sup]; exact sup_le ihs iht
-  | inf s t ihs iht => rw [mk_inf]; exact inf_le_left.trans ihs
+  | var v =>
+    fin_cases v
+    · exact le_sup_left.trans le_sup_left
+    · exact le_sup_right.trans le_sup_left
+    · exact le_sup_right
+  | sup a b ih1 ih2 => rw [FL.mk_sup]; exact sup_le ih1 ih2
+  | inf a b ih1 ih2 => rw [FL.mk_inf]; exact inf_le_left.trans ih1
 
-lemma FL3_bot_le (u : FL (Fin 3)) : x0 ⊓ x1 ⊓ x2 ≤ u := by
-  rw [← dual_le_dual]; simp only [dual_inf, dual_gen]; exact FL3_le_top (dual u)
+lemma bot3_le (w : FL3) : bot3 ≤ w := by
+  rw [← FL.dual_le_dual]
+  have h1 : FL.dual bot3 = top3 := by simp [bot3, top3, x0, y0, z0]
+  rw [h1]
+  exact le_top3 (FL.dual w)
 
-/-- **Whitman Prime Interval Splitting Theorem**:
-For any permutation `{a, b, c} = Fin 3` and any `u ∈ FL (Fin 3)`,
-either `gen a ≤ u` or `u ≤ gen b ⊔ gen c`! -/
-lemma split_sup {a b c : Fin 3} (hab : a ≠ b) (hac : a ≠ c) (hbc : b ≠ c) (u : FL (Fin 3)) :
-    gen a ≤ u ∨ u ≤ gen b ⊔ gen c := by
-  obtain ⟨t, rfl⟩ := mk_surjective u
-  induction t with
-  | var i =>
-      by_cases hia : i = a
-      · subst hia; exact Or.inl le_rfl
-      · right
-        have hor : i = b ∨ i = c := by omega
-        rcases hor with rfl | rfl
-        · exact le_sup_left
-        · exact le_sup_right
-  | sup s t ihs iht =>
-      rw [mk_sup]
-      rcases ihs with hs | hs
-      · exact Or.inl (hs.trans le_sup_left)
-      · rcases iht with ht | ht
-        · exact Or.inl (ht.trans le_sup_right)
-        · exact Or.inr (sup_le hs ht)
-  | inf s t ihs iht =>
-      rw [mk_inf]
-      rcases ihs with hs | hs
-      · rcases iht with ht | ht
-        · exact Or.inl (le_inf hs ht)
-        · exact Or.inr (inf_le_right.trans ht)
-      · exact Or.inr (inf_le_left.trans hs)
+def iterHom (Θ : LatticeHom FL3 FL3) : ℕ → LatticeHom FL3 FL3
+  | 0 => LatticeHom.id FL3
+  | n + 1 => Θ.comp (iterHom Θ n)
 
-/-- Dual Splitting Theorem: either `u ≤ gen a` or `gen b ⊓ gen c ≤ u`. -/
-lemma split_inf {a b c : Fin 3} (hab : a ≠ b) (hac : a ≠ c) (hbc : b ≠ c) (u : FL (Fin 3)) :
-    u ≤ gen a ∨ gen b ⊓ gen c ≤ u := by
-  rcases split_sup hab hac hbc (dual u) with h | h
-  · left; rw [← dual_le_dual]; simpa using h
-  · right; rw [← dual_le_dual]; simpa using h
+@[simp] lemma iterHom_zero (Θ : LatticeHom FL3 FL3) (w : FL3) : iterHom Θ 0 w = w := rfl
+@[simp] lemma iterHom_succ (Θ : LatticeHom FL3 FL3) (n : ℕ) (w : FL3) :
+    iterHom Θ (n + 1) w = Θ (iterHom Θ n w) := rfl
 
-/-- Unique upper cover of a generator `gen a` in `FL (Fin 3)`:
-if `gen a < u`, then `gen a ⊔ (gen b ⊓ gen c) ≤ u`! -/
-lemma upper_cover_gen {a b c : Fin 3} (hab : a ≠ b) (hac : a ≠ c) (hbc : b ≠ c)
-    {u : FL (Fin 3)} (h : gen a < u) : gen a ⊔ (gen b ⊓ gen c) ≤ u := by
-  rcases split_inf hab hac hbc u with hle | hge
-  · exact absurd hle (not_le_of_gt h)
-  · exact sup_le h.le hge
+lemma iterHom_add (Θ : LatticeHom FL3 FL3) (m n : ℕ) (w : FL3) :
+    iterHom Θ (m + n) w = iterHom Θ m (iterHom Θ n w) := by
+  induction m with
+  | zero => simp
+  | succ m ih => rw [Nat.succ_add, iterHom_succ, iterHom_succ, ih]
 
-/-- Unique lower cover of a generator `gen a` in `FL (Fin 3)`. -/
-lemma lower_cover_gen {a b c : Fin 3} (hab : a ≠ b) (hac : a ≠ c) (hbc : b ≠ c)
-    {u : FL (Fin 3)} (h : u < gen a) : u ≤ gen a ⊓ (gen b ⊔ gen c) := by
-  rcases split_sup hab hac hbc u with hge | hle
-  · exact absurd hge (not_le_of_gt h)
-  · exact le_inf h.le hle
+lemma iterHom_mul (Θ : LatticeHom FL3 FL3) (m n : ℕ) (w : FL3) :
+    iterHom (iterHom Θ m) n w = iterHom Θ (m * n) w := by
+  induction n with
+  | zero => simp
+  | succ n ih => rw [iterHom_succ, ih, ← iterHom_add, Nat.mul_succ, Nat.add_comm]
 
-lemma gen_not_le_sup_others {a b c : Fin 3} (hab : a ≠ b) (hac : a ≠ c) :
-    ¬ (gen a ≤ gen b ⊔ gen c) := by
+lemma iterHom_comm (Θ : LatticeHom FL3 FL3) (n : ℕ) (w : FL3) :
+    iterHom Θ n (Θ w) = Θ (iterHom Θ n w) := by
+  induction n with
+  | zero => rfl
+  | succ n ih => rw [iterHom_succ, iterHom_succ, ih]
+
+lemma iterHom_injective {Θ : LatticeHom FL3 FL3} (hΘ : Function.Injective Θ) (n : ℕ) :
+    Function.Injective (iterHom Θ n) := by
+  induction n with
+  | zero => exact Function.injective_id
+  | succ n ih => exact hΘ.comp ih
+
+lemma iterHom_not_surjective {Θ : LatticeHom FL3 FL3} (hproper : ¬ Function.Surjective Θ)
+    {n : ℕ} (hn : 0 < n) : ¬ Function.Surjective (iterHom Θ n) := by
+  cases n with
+  | zero => omega
+  | succ n =>
+    intro hsurj
+    apply hproper
+    intro y
+    rcases hsurj y with ⟨x, hx⟩
+    exact ⟨iterHom Θ n x, hx⟩
+
+lemma iterHom_fix {Θ : LatticeHom FL3 FL3} {w : FL3} (hw : Θ w = w) (n : ℕ) :
+    iterHom Θ n w = w := by
+  induction n with
+  | zero => rfl
+  | succ n ih => rw [iterHom_succ, ih, hw]
+
+lemma iterHom_dualHom (Θ : LatticeHom FL3 FL3) (n : ℕ) (w : FL3) :
+    iterHom (FL.dualHom Θ) n w = FL.dualHom (iterHom Θ n) w := by
+  induction n with
+  | zero => simp [FL.dualHom_apply]
+  | succ n ih => simp [iterHom_succ, ih, FL.dualHom_apply]
+
+lemma dualHom_not_surjective {Θ : LatticeHom FL3 FL3} (hproper : ¬ Function.Surjective Θ) :
+    ¬ Function.Surjective (FL.dualHom Θ) := by
+  intro hsurj
+  apply hproper
+  intro y
+  rcases hsurj (FL.dual y) with ⟨x, hx⟩
+  refine ⟨FL.dual x, ?_⟩
+  have := congrArg FL.dual hx
+  simpa [FL.dualHom_apply] using this
+
+lemma fin3_third {x y : Fin 3} (hxy : x ≠ y) :
+    ∃ z : Fin 3, x ≠ z ∧ y ≠ z ∧ ∀ v : Fin 3, v = x ∨ v = y ∨ v = z := by
+  fin_cases x <;> fin_cases y
+  · exact absurd rfl hxy
+  · exact ⟨2, by decide, by decide, fun v => by fin_cases v <;> simp⟩
+  · exact ⟨1, by decide, by decide, fun v => by fin_cases v <;> simp⟩
+  · exact ⟨2, by decide, by decide, fun v => by fin_cases v <;> simp⟩
+  · exact absurd rfl hxy
+  · exact ⟨0, by decide, by decide, fun v => by fin_cases v <;> simp⟩
+  · exact ⟨1, by decide, by decide, fun v => by fin_cases v <;> simp⟩
+  · exact ⟨0, by decide, by decide, fun v => by fin_cases v <;> simp⟩
+  · exact absurd rfl hxy
+
+lemma fin3_other_two (z : Fin 3) :
+    ∃ x y : Fin 3, x ≠ y ∧ x ≠ z ∧ y ≠ z := by
+  fin_cases z
+  · exact ⟨1, 2, by decide, by decide, by decide⟩
+  · exact ⟨0, 2, by decide, by decide, by decide⟩
+  · exact ⟨0, 1, by decide, by decide, by decide⟩
+
+lemma not_gen_le_sup_other {x y z : Fin 3} (hxz : x ≠ z) (hyz : y ≠ z) :
+    ¬ FL.gen z ≤ FL.gen x ⊔ FL.gen y := by
   intro h
-  rcases gen_le_sup h with h1 | h2
-  · exact hab (gen_le_gen.mp h1)
-  · exact hac (gen_le_gen.mp h2)
+  rcases FL.gen_le_sup h with h1 | h2
+  · exact hxz (FL.gen_le_gen.mp h1).symm
+  · exact hyz (FL.gen_le_gen.mp h2).symm
 
-lemma inf_others_not_le_gen {a b c : Fin 3} (hab : a ≠ b) (hac : a ≠ c) :
-    ¬ (gen b ⊓ gen c ≤ gen a) := by
-  intro h
-  rcases inf_le_gen h with h1 | h2
-  · exact hab (gen_le_gen.mp h1).symm
-  · exact hac (gen_le_gen.mp h2).symm
-
-/-- For any self-embedding `Φ : Emb (Fin 3) (Fin 3)`, NO image of a generator `Φ (gen k)`
-can lie above two distinct generators `gen a ⊔ gen b`. -/
-lemma no_two_gens_le (Φ : Emb (Fin 3) (Fin 3)) {a b k : Fin 3} (hab : a ≠ b) :
-    ¬ (gen a ⊔ gen b ≤ Φ (gen k)) := by
-  intro h
-  -- Pick the third generator `c ∉ {a, b}` and the other two indices `k₁, k₂ ∉ {k}`!
-  have ⟨c, hca, hcb⟩ : ∃ c : Fin 3, c ≠ a ∧ c ≠ b := by
-    fin_cases a <;> fin_cases b <;> first | exact absurd rfl hab | exact ⟨0, by decide, by decide⟩ | exact ⟨1, by decide, by decide⟩ | exact ⟨2, by decide, by decide⟩
-  have ⟨k₁, k₂, hk₁, hk₂, hk₁₂⟩ : ∃ k₁ k₂ : Fin 3, k₁ ≠ k ∧ k₂ ≠ k ∧ k₁ ≠ k₂ := by
-    fin_cases k
-    · exact ⟨1, 2, by decide, by decide, by decide⟩
-    · exact ⟨0, 2, by decide, by decide, by decide⟩
-    · exact ⟨0, 1, by decide, by decide, by decide⟩
-  -- For `i ∈ {k₁, k₂}`, `Φ (gen i) ≰ Φ (gen k)`, so `Φ (gen i) ≰ gen a ⊔ gen b`, so `gen c ≤ Φ (gen i)`!
-  have hc₁ : gen c ≤ Φ (gen k₁) := by
-    rcases split_sup hca hcb hab (Φ (gen k₁)) with hge | hle
-    · exact hge
+/-- Lemma 6.10: an injective endomorphism of `FL (Fin 3)` fixing two distinct generators
+is the identity. -/
+lemma fixes_two_gens_eq_id {Θ : LatticeHom FL3 FL3} (hΘ : Function.Injective Θ)
+    {x y : Fin 3} (hxy : x ≠ y) (hx : Θ (FL.gen x) = FL.gen x) (hy : Θ (FL.gen y) = FL.gen y) :
+    Θ = LatticeHom.id FL3 := by
+  rcases fin3_third hxy with ⟨z, hxz, hyz, hcov⟩
+  have hz_ge : FL.gen z ≤ Θ (FL.gen z) := by
+    rcases FL.partition_fin3 hxy hxz hyz (Θ (FL.gen z)) with h1 | h2
+    · exact h1
     · exfalso
-      have hlk : gen k₁ ≤ gen k := Φ.le_iff.mp (hle.trans h)
-      exact hk₁ (gen_le_gen.mp hlk)
-  -- Now `Φ (gen k ⊔ gen k₁) = Φ (gen k) ⊔ Φ (gen k₁) ≥ gen a ⊔ gen b ⊔ gen c = x0 ⊔ x1 ⊔ x2 ≥ Φ (gen k₂)`!
-  have htop : x0 ⊔ x1 ⊔ x2 ≤ Φ (gen k) ⊔ Φ (gen k₁) := by
-    have ha : gen a ≤ Φ (gen k) ⊔ Φ (gen k₁) := (le_sup_left.trans h).trans le_sup_left
-    have hb : gen b ≤ Φ (gen k) ⊔ Φ (gen k₁) := (le_sup_right.trans h).trans le_sup_left
-    have hc : gen c ≤ Φ (gen k) ⊔ Φ (gen k₁) := hc₁.trans le_sup_right
-    have hall : ∀ i : Fin 3, gen i ≤ Φ (gen k) ⊔ Φ (gen k₁) := by
-      intro i
-      have : i = a ∨ i = b ∨ i = c := by omega
-      rcases this with rfl | rfl | rfl <;> assumption
-    exact sup_le (sup_le (hall 0) (hall 1)) (hall 2)
-  have hle2 : Φ (gen k₂) ≤ Φ (gen k ⊔ gen k₁) := by
-    rw [Φ.map_sup]
-    exact (FL3_le_top (Φ (gen k₂))).trans htop
-  exact gen_not_le_sup_others hk₂ hk₁₂.symm (Φ.le_iff.mp hle2)
-
-/-- Classification of `cd v = 1` in `FL (Fin 3)`: the 4 proper joins and 4 proper meets of generators. -/
-lemma cd_eq_one_cases {v : FL (Fin 3)} (hv : cd v = 1) :
-    (v = x0 ⊔ x1 ⊔ x2 ∨ v = x0 ⊔ x1 ∨ v = x0 ⊔ x2 ∨ v = x1 ⊔ x2) ∨
-    (v = x0 ⊓ x1 ⊓ x2 ∨ v = x0 ⊓ x1 ∨ v = x0 ⊓ x2 ∨ v = x1 ⊓ x2) := by
-  classical
-  have hsub_join : ∀ (J : Finset (FL (Fin 3))) (hJ : J.Nonempty),
-      2 ≤ J.card → (∀ a ∈ J, ∃ i : Fin 3, a = gen i) →
-      J.sup' hJ id = x0 ⊔ x1 ⊔ x2 ∨ J.sup' hJ id = x0 ⊔ x1 ∨
-      J.sup' hJ id = x0 ⊔ x2 ∨ J.sup' hJ id = x1 ⊔ x2 := by
-    intro J hJ hcard hall
-    let I : Finset (Fin 3) := Finset.univ.filter (fun i => gen i ∈ J)
-    have hIeq : J = I.image gen := by
-      ext a; constructor
-      · intro ha
-        obtain ⟨i, rfl⟩ := hall a ha
-        exact Finset.mem_image.mpr ⟨i, Finset.mem_filter.mpr ⟨Finset.mem_univ i, ha⟩, rfl⟩
-      · intro ha
-        obtain ⟨i, hi, rfl⟩ := Finset.mem_image.mp ha
-        exact (Finset.mem_filter.mp hi).2
-    have hIcard : 2 ≤ I.card := by
-      have : J.card = I.card := by rw [hIeq, Finset.card_image_of_injective _ gen_injective]
-      omega
-    have h012_all : ∀ K : Finset (Fin 3), 2 ≤ K.card →
-        K = {0, 1, 2} ∨ K = {0, 1} ∨ K = {0, 2} ∨ K = {1, 2} := by decide
-    rcases h012_all I hIcard with hI | hI | hI | hI
-    · left
-      rw [hI] at hIeq
-      apply le_antisymm
-      · rw [Finset.sup'_le_iff]; intro a ha; rw [hIeq] at ha
-        obtain ⟨i, _, rfl⟩ := Finset.mem_image.mp ha
-        exact FL3_le_top (gen i)
-      · exact sup_le (sup_le
-          (Finset.le_sup' (f := id) (by rw [hIeq]; exact Finset.mem_image_of_mem gen (by decide)))
-          (Finset.le_sup' (f := id) (by rw [hIeq]; exact Finset.mem_image_of_mem gen (by decide))))
-          (Finset.le_sup' (f := id) (by rw [hIeq]; exact Finset.mem_image_of_mem gen (by decide)))
-    · right; left
-      rw [hI] at hIeq
-      apply le_antisymm
-      · rw [Finset.sup'_le_iff]; intro a ha; rw [hIeq] at ha
-        obtain ⟨i, hi, rfl⟩ := Finset.mem_image.mp ha
-        fin_cases i <;> simp at hi <;> [exact le_sup_left; exact le_sup_right]
-      · exact sup_le
-          (Finset.le_sup' (f := id) (by rw [hIeq]; exact Finset.mem_image_of_mem gen (by decide)))
-          (Finset.le_sup' (f := id) (by rw [hIeq]; exact Finset.mem_image_of_mem gen (by decide)))
-    · right; right; left
-      rw [hI] at hIeq
-      apply le_antisymm
-      · rw [Finset.sup'_le_iff]; intro a ha; rw [hIeq] at ha
-        obtain ⟨i, hi, rfl⟩ := Finset.mem_image.mp ha
-        fin_cases i <;> simp at hi <;> [exact le_sup_left; exact le_sup_right]
-      · exact sup_le
-          (Finset.le_sup' (f := id) (by rw [hIeq]; exact Finset.mem_image_of_mem gen (by decide)))
-          (Finset.le_sup' (f := id) (by rw [hIeq]; exact Finset.mem_image_of_mem gen (by decide)))
-    · right; right; right
-      rw [hI] at hIeq
-      apply le_antisymm
-      · rw [Finset.sup'_le_iff]; intro a ha; rw [hIeq] at ha
-        obtain ⟨i, hi, rfl⟩ := Finset.mem_image.mp ha
-        fin_cases i <;> simp at hi <;> [exact le_sup_left; exact le_sup_right]
-      · exact sup_le
-          (Finset.le_sup' (f := id) (by rw [hIeq]; exact Finset.mem_image_of_mem gen (by decide)))
-          (Finset.le_sup' (f := id) (by rw [hIeq]; exact Finset.mem_image_of_mem gen (by decide)))
-  rcases trichotomy v with ⟨i, rfl⟩ | ⟨J, hJ⟩ | ⟨M, hM⟩
-  · rw [cd_gen] at hv; omega
-  · left
-    have hall : ∀ a ∈ J, ∃ i : Fin 3, a = gen i := by
-      intro a ha
-      rw [cd_eq_of_isCanonJoin hJ] at hv
-      have hle : cd a ≤ J.sup cd := Finset.le_sup (f := cd) ha
-      exact cd_eq_zero_iff.mp (by omega)
-    rw [← hJ.sup_eq]
-    exact hsub_join J hJ.nonempty hJ.card_ge hall
-  · right
-    have hall : ∀ a ∈ M, ∃ i : Fin 3, a = gen i := by
-      intro a ha
-      rw [cd_eq_of_isCanonMeet hM] at hv
-      have hle : cd a ≤ M.sup cd := Finset.le_sup (f := cd) ha
-      exact cd_eq_zero_iff.mp (by omega)
-    have hJd := isCanonMeet_iff_dual.mp hM
-    have halld : ∀ a ∈ M.image dual, ∃ i : Fin 3, a = gen i := by
-      intro a ha
-      obtain ⟨b, hb, rfl⟩ := Finset.mem_image.mp ha
-      obtain ⟨i, rfl⟩ := hall b hb
-      exact ⟨i, by simp⟩
-    have h := hsub_join (M.image dual) hJd.nonempty hJd.card_ge halld
-    rw [hJd.sup_eq] at h
-    rcases h with h | h | h | h
-    · left; have := congrArg dual h; simpa using this
-    · right; left; have := congrArg dual h; simpa using this
-    · right; right; left; have := congrArg dual h; simpa using this
-    · right; right; right; have := congrArg dual h; simpa using this
-
-/-- If a self-embedding `Θ : Emb (Fin 3) (Fin 3)` fixes an element `u` with `1 ≤ cd u`,
-then some positive power `Θ.pow m` fixes an element `v` with `cd v = 1`! -/
-lemma exists_pow_fix_cd_one : ∀ (d : ℕ) (Θ : Emb (Fin 3) (Fin 3)) (u : FL (Fin 3)),
-    cd u = d → 1 ≤ d → Θ u = u →
-    ∃ m : ℕ, 0 < m ∧ ∃ v : FL (Fin 3), cd v = 1 ∧ Θ.pow m v = v := by
-  classical
-  intro d
-  induction d using Nat.strong_induction_on with
-  | _ d ih =>
-    intro Θ u hcd hd hfix
-    by_cases hd1 : d = 1
-    · exact ⟨1, Nat.one_pos, u, hd1 ▸ hcd, by simpa [Emb.pow, Emb.id] using hfix⟩
-    · have hd2 : 2 ≤ d := by omega
-      -- Helper: if `N : Finset (FL (Fin 3))` is nonempty and `Θ` maps `N` into `N`,
-      -- then since `Θ` is injective, some `a ∈ N` has `Θ.pow r a = a` for some `r > 0`!
-      have hex_per : ∀ (N : Finset (FL (Fin 3))), N.Nonempty → (∀ a ∈ N, Θ a ∈ N) →
-          ∃ a ∈ N, ∃ r : ℕ, 0 < r ∧ Θ.pow r a = a := by
-        intro N hN hmap
-        obtain ⟨a₀, ha₀⟩ := hN
-        have hiter : ∀ k : ℕ, Θ.pow k a₀ ∈ N := by
-          intro k; induction k with
-          | zero => exact ha₀
-          | succ k ihk => exact hmap _ ihk
-        have hnotinj : ¬ Function.Injective (fun k : Fin (N.card + 1) => (⟨Θ.pow k.val a₀, hiter k.val⟩ : N)) := by
-          intro hinj
-          have hcard := Fintype.card_le_of_injective _ hinj
-          simp only [Fintype.card_fin, Fintype.card_coe] at hcard
-          omega
-        rw [Function.not_injective_iff] at hnotinj
-        obtain ⟨i, j, hij, hne⟩ := hnotinj
-        have heq : Θ.pow i.val a₀ = Θ.pow j.val a₀ := congrArg Subtype.val hij
-        have hne' : i.val ≠ j.val := fun h => hne (Fin.ext h)
-        wlog hlt : i.val < j.val generalizing i j
-        · exact this j i hij.symm hne.symm heq.symm hne'.symm (by omega)
-        have hpow_add : ∀ p q a, Θ.pow (p + q) a = Θ.pow p (Θ.pow q a) := by
-          intro p q a
-          rw [Emb.pow_apply, Emb.pow_apply, Emb.pow_apply, Function.iterate_add_apply]
-        have hj_eq : j.val = i.val + (j.val - i.val) := by omega
-        rw [hj_eq, hpow_add] at heq
-        have hfix' : Θ.pow (j.val - i.val) a₀ = a₀ := ((Θ.pow i.val).inj heq).symm
-        exact ⟨a₀, ha₀, j.val - i.val, by omega, hfix'⟩
-      rcases trichotomy u with ⟨i, rfl⟩ | ⟨J, hJ⟩ | ⟨M, hM⟩
-      · rw [cd_gen] at hcd; omega
-      · let N := J.filter (fun a => 1 ≤ cd a)
-        have hNne : N.Nonempty := by
-          have hsup : 1 ≤ J.sup cd := by rw [cd_eq_of_isCanonJoin hJ] at hcd; omega
-          by_contra hemp
-          rw [Finset.not_nonempty_iff_eq_empty] at hemp
-          have h0 : J.sup cd ≤ 0 := by
-            rw [Finset.sup_le_iff]
-            intro a ha
-            by_contra hpos
-            have : a ∈ N := Finset.mem_filter.mpr ⟨ha, by omega⟩
-            rw [hemp] at this; exact Finset.notMem_empty a this
-          omega
-        obtain ⟨J', hJ', hpres⟩ := emb_isCanonJoin Θ hJ
-        rw [hfix] at hJ'
-        have hJeq : J' = J := isCanonJoin_unique hJ' hJ
-        rw [hJeq] at hpres
-        have hmap : ∀ a ∈ N, Θ a ∈ N := by
-          intro a ha
-          obtain ⟨haJ, hacd⟩ := Finset.mem_filter.mp ha
-          have hng : ¬ ∃ i, a = gen i := by
-            rintro ⟨i, rfl⟩; rw [cd_gen] at hacd; omega
-          have hmem : Θ a ∈ J := hpres a haJ hng
-          exact Finset.mem_filter.mpr ⟨hmem, hacd.trans (cd_le_emb Θ a)⟩
-        obtain ⟨a, haN, r, hrpos, hrafix⟩ := hex_per N hNne hmap
-        obtain ⟨haJ, hacd⟩ := Finset.mem_filter.mp haN
-        have hlt : cd a < d := by
-          rw [cd_eq_of_isCanonJoin hJ] at hcd
-          have hle : cd a ≤ J.sup cd := Finset.le_sup (f := cd) haJ
-          omega
-        obtain ⟨s, hspos, v, hv1, hvfix⟩ := ih (cd a) hlt (Θ.pow r) a rfl hacd hrafix
-        refine ⟨r * s, Nat.mul_pos hrpos hspos, v, hv1, ?_⟩
-        rw [Emb.pow_apply] at hvfix ⊢
-        have hiter : ∀ k z, (Θ.pow r : FL (Fin 3) → FL (Fin 3))^[k] z = (Θ : FL (Fin 3) → FL (Fin 3))^[r * k] z := by
-          intro k z
-          induction k with
-          | zero => simp
-          | succ k ihk =>
-              rw [Function.iterate_succ_apply', ihk, Emb.pow_apply, ← Function.iterate_add_apply]
-              congr 1; ring
-        rw [hiter s v] at hvfix
-        exact hvfix
-      · let N := M.filter (fun a => 1 ≤ cd a)
-        have hNne : N.Nonempty := by
-          have hsup : 1 ≤ M.sup cd := by rw [cd_eq_of_isCanonMeet hM] at hcd; omega
-          by_contra hemp
-          rw [Finset.not_nonempty_iff_eq_empty] at hemp
-          have h0 : M.sup cd ≤ 0 := by
-            rw [Finset.sup_le_iff]
-            intro a ha
-            by_contra hpos
-            have : a ∈ N := Finset.mem_filter.mpr ⟨ha, by omega⟩
-            rw [hemp] at this; exact Finset.notMem_empty a this
-          omega
-        obtain ⟨M', hM', hpres⟩ := emb_isCanonMeet Θ hM
-        rw [hfix] at hM'
-        have hMeq : M' = M := isCanonMeet_unique hM' hM
-        rw [hMeq] at hpres
-        have hmap : ∀ a ∈ N, Θ a ∈ N := by
-          intro a ha
-          obtain ⟨haM, hacd⟩ := Finset.mem_filter.mp ha
-          have hng : ¬ ∃ i, a = gen i := by
-            rintro ⟨i, rfl⟩; rw [cd_gen] at hacd; omega
-          have hmem : Θ a ∈ M := hpres a haM hng
-          exact Finset.mem_filter.mpr ⟨hmem, hacd.trans (cd_le_emb Θ a)⟩
-        obtain ⟨a, haN, r, hrpos, hrafix⟩ := hex_per N hNne hmap
-        obtain ⟨haM, hacd⟩ := Finset.mem_filter.mp haN
-        have hlt : cd a < d := by
-          rw [cd_eq_of_isCanonMeet hM] at hcd
-          have hle : cd a ≤ M.sup cd := Finset.le_sup (f := cd) haM
-          omega
-        obtain ⟨s, hspos, v, hv1, hvfix⟩ := ih (cd a) hlt (Θ.pow r) a rfl hacd hrafix
-        refine ⟨r * s, Nat.mul_pos hrpos hspos, v, hv1, ?_⟩
-        rw [Emb.pow_apply] at hvfix ⊢
-        have hiter : ∀ k z, (Θ.pow r : FL (Fin 3) → FL (Fin 3))^[k] z = (Θ : FL (Fin 3) → FL (Fin 3))^[r * k] z := by
-          intro k z
-          induction k with
-          | zero => simp
-          | succ k ihk =>
-              rw [Function.iterate_succ_apply', ihk, Emb.pow_apply, ← Function.iterate_add_apply]
-              congr 1; ring
-        rw [hiter s v] at hvfix
-        exact hvfix
-
-lemma emb_ge_id_of_gens (Φ : Emb (Fin 3) (Fin 3)) (h : ∀ i : Fin 3, gen i ≤ Φ (gen i)) :
-    ∀ u : FL (Fin 3), u ≤ Φ u := by
-  intro u
-  obtain ⟨t, rfl⟩ := mk_surjective u
-  induction t with
-  | var i => exact h i
-  | sup s t ihs iht => rw [mk_sup, Φ.map_sup]; exact sup_le_sup ihs iht
-  | inf s t ihs iht => rw [mk_inf, Φ.map_inf]; exact inf_le_inf ihs iht
-
-lemma emb_le_id_of_gens (Φ : Emb (Fin 3) (Fin 3)) (h : ∀ i : Fin 3, Φ (gen i) ≤ gen i) :
-    ∀ u : FL (Fin 3), Φ u ≤ u := by
-  intro u
-  obtain ⟨t, rfl⟩ := mk_surjective u
-  induction t with
-  | var i => exact h i
-  | sup s t ihs iht => rw [mk_sup, Φ.map_sup]; exact sup_le_sup ihs iht
-  | inf s t ihs iht => rw [mk_inf, Φ.map_inf]; exact inf_le_inf ihs iht
-
-/-- If `Φ` fixes a 2-generator join `gen a ⊔ gen b`, then `Φ.pow 6 ≥ id`! -/
-lemma pow_six_ge_id_of_fix_pair_sup (Φ : Emb (Fin 3) (Fin 3)) {a b : Fin 3} (hab : a ≠ b)
-    (hfix : Φ (gen a ⊔ gen b) = gen a ⊔ gen b) :
-    ∀ u : FL (Fin 3), u ≤ Φ.pow 6 u := by
-  rw [Φ.map_sup] at hfix
-  have ha : gen a ≤ Φ (gen a) ∨ gen a ≤ Φ (gen b) := gen_le_sup (le_sup_left.trans hfix.symm.le)
-  have hb : gen b ≤ Φ (gen a) ∨ gen b ≤ Φ (gen b) := gen_le_sup (le_sup_right.trans hfix.symm.le)
-  have h2ab : gen a ≤ Φ.pow 2 (gen a) ∧ gen b ≤ Φ.pow 2 (gen b) := by
-    rcases ha with haa | hab' <;> rcases hb with hba | hbb
-    · exact absurd (sup_le haa hba) (no_two_gens_le Φ hab)
-    · exact ⟨haa.trans (Φ.le_iff.mpr haa), hbb.trans (Φ.le_iff.mpr hbb)⟩
-    · exact ⟨hab'.trans (Φ.le_iff.mpr hba), hba.trans (Φ.le_iff.mpr hab')⟩
-    · exact absurd (sup_le hab' hbb) (no_two_gens_le Φ hab)
-  have hfix2 : Φ.pow 2 (gen a ⊔ gen b) = gen a ⊔ gen b := by
-    have h1 : Φ (gen a ⊔ gen b) = gen a ⊔ gen b := by rw [Φ.map_sup]; exact hfix
-    change Φ (Φ (gen a ⊔ gen b)) = gen a ⊔ gen b
-    rw [h1, h1]
-  have ⟨c, hca, hcb⟩ : ∃ c : Fin 3, c ≠ a ∧ c ≠ b := by
-    fin_cases a <;> fin_cases b <;> first | exact absurd rfl hab | exact ⟨0, by decide, by decide⟩ | exact ⟨1, by decide, by decide⟩ | exact ⟨2, by decide, by decide⟩
-  have h2c : gen c ≤ Φ.pow 2 (gen c) := by
-    rcases split_sup hca hcb hab (Φ.pow 2 (gen c)) with hge | hle
-    · exact hge
+      have h2' : Θ (FL.gen z) ≤ Θ (FL.gen x ⊔ FL.gen y) := by rw [map_sup, hx, hy]; exact h2
+      exact not_gen_le_sup_other hxz hyz (FL.hom_reflects_le hΘ h2')
+  have hz_le : Θ (FL.gen z) ≤ FL.gen z := by
+    have hx' : FL.dualHom Θ (FL.gen x) = FL.gen x := by simp [FL.dualHom_apply, hx]
+    have hy' : FL.dualHom Θ (FL.gen y) = FL.gen y := by simp [FL.dualHom_apply, hy]
+    rcases FL.partition_fin3 hxy hxz hyz (FL.dualHom Θ (FL.gen z)) with h1 | h2
+    · rw [FL.dualHom_apply, FL.dual_gen] at h1
+      have := FL.dual_le_dual.mpr h1
+      simpa using this
     · exfalso
-      rw [← hfix2] at hle
-      exact gen_not_le_sup_others hca hcb ((Φ.pow 2).le_iff.mp hle)
-  have h2all : ∀ i : Fin 3, gen i ≤ Φ.pow 2 (gen i) := by
-    intro i
-    have : i = a ∨ i = b ∨ i = c := by omega
-    rcases this with rfl | rfl | rfl
-    · exact h2ab.1
-    · exact h2ab.2
-    · exact h2c
-  have h2ge : ∀ u, u ≤ Φ.pow 2 u := emb_ge_id_of_gens (Φ.pow 2) h2all
-  intro u
-  have h6 : Φ.pow 6 u = Φ.pow 2 (Φ.pow 2 (Φ.pow 2 u)) := by
-    simp only [Emb.pow_apply, ← Function.iterate_add_apply]
-  rw [h6]
-  exact (h2ge u).trans ((h2ge _).trans (h2ge _))
+      have h2' : FL.dualHom Θ (FL.gen z) ≤ FL.dualHom Θ (FL.gen x ⊔ FL.gen y) := by
+        rw [map_sup, hx', hy']; exact h2
+      exact not_gen_le_sup_other hxz hyz (FL.hom_reflects_le (FL.dualHom_injective hΘ) h2')
+  have hz : Θ (FL.gen z) = FL.gen z := le_antisymm hz_le hz_ge
+  refine FL.hom_ext (fun v => ?_)
+  rcases hcov v with rfl | rfl | rfl <;> assumption
 
-/-- If `Φ` fixes `x0 ⊔ x1 ⊔ x2`, then `Φ.pow 6 ≥ id`! -/
-lemma pow_six_ge_id_of_fix_top (Φ : Emb (Fin 3) (Fin 3))
-    (hfix : Φ (x0 ⊔ x1 ⊔ x2) = x0 ⊔ x1 ⊔ x2) :
-    ∀ u : FL (Fin 3), u ≤ Φ.pow 6 u := by
-  rw [Φ.map_sup, Φ.map_sup] at hfix
-  have hhit : ∀ i : Fin 3, ∃ j : Fin 3, gen i ≤ Φ (gen j) := by
-    intro i
-    have hle : gen i ≤ Φ x0 ⊔ Φ x1 ⊔ Φ x2 := (FL3_le_top (gen i)).trans hfix.symm.le
-    rcases gen_le_sup hle with h01 | h2
-    · rcases gen_le_sup h01 with h0 | h1
-      · exact ⟨0, h0⟩
-      · exact ⟨1, h1⟩
-    · exact ⟨2, h2⟩
-  let f : Fin 3 → Fin 3 := fun i => (hhit i).choose
-  have hf : ∀ i, gen i ≤ Φ (gen (f i)) := fun i => (hhit i).choose_spec
-  have hfinj : Function.Injective f := by
-    intro i j hij
-    by_contra hne
-    exact no_two_gens_le Φ hne (sup_le (hf i) (hij ▸ hf j))
-  -- Any injective map `f : Fin 3 → Fin 3` satisfies `f^[6] = id`!
-  have hf6 : ∀ i : Fin 3, f^[6] i = i := by
-    have hbij : Function.Bijective f := Finite.injective_iff_bijective.mp hfinj
-    let e : Equiv.Perm (Fin 3) := Equiv.ofBijective f hbij
-    have he6 : e ^ 6 = 1 := by
-      have hord : orderOf e ∣ Fintype.card (Equiv.Perm (Fin 3)) := orderOf_dvd_card
-      have hcard : Fintype.card (Equiv.Perm (Fin 3)) = 6 := by decide
-      rw [hcard] at hord
-      exact orderOf_dvd_iff_pow_eq_one.mp hord
-    intro i
-    have hpow : ∀ k : ℕ, (e ^ k) i = f^[k] i := by
-      intro k; induction k with
-      | zero => rfl
-      | succ k ih =>
-          rw [pow_succ', Equiv.Perm.mul_apply, ih, Function.iterate_succ_apply']
-          rfl
-    rw [← hpow 6, he6]; rfl
-  have hstep : ∀ k (i : Fin 3), gen i ≤ Φ.pow k (gen (f^[k] i)) := by
+/-- Lemma 6.11(a) for canonical joinands. -/
+lemma periodic_of_mem_J {Θ : LatticeHom FL3 FL3} (hΘ : Function.Injective Θ)
+    {w u : FL3} (hw : Θ w = w) (hu : u ∈ FL.J w) (hng : ¬ ∃ g, u = FL.gen g) :
+    ∃ d : ℕ, 0 < d ∧ iterHom Θ d u = u := by
+  have horb : ∀ k : ℕ, iterHom Θ k u ∈ FL.J w := by
     intro k
     induction k with
-    | zero => intro i; exact le_rfl
+    | zero => exact hu
     | succ k ih =>
-        intro i
-        rw [Function.iterate_succ_apply]
-        have h1 : gen i ≤ Φ (gen (f i)) := hf i
-        have h2 : Φ (gen (f i)) ≤ Φ (Φ.pow k (gen (f^[k] (f i)))) := Φ.le_iff.mpr (ih (f i))
-        exact h1.trans h2
-  refine emb_ge_id_of_gens (Φ.pow 6) fun i => ?_
-  have h := hstep 6 i
-  rw [hf6 i] at h
-  exact h
+      have hngk : ¬ ∃ g, iterHom Θ k u = FL.gen g := by
+        rintro ⟨g, hg⟩
+        rcases FL.gen_in_range (iterHom Θ k) hg.symm with ⟨g', hg'⟩
+        exact hng ⟨g', iterHom_injective hΘ k (hg.trans hg')⟩
+      have hmem := FL.map_mem_J hΘ ih hngk
+      simpa [iterHom_succ, hw] using hmem
+  let f : ℕ → {v // v ∈ FL.J w} := fun k => ⟨iterHom Θ k u, horb k⟩
+  obtain ⟨a, b, hab, heq⟩ := Finite.exists_ne_map_eq_of_infinite f
+  have heq' : iterHom Θ a u = iterHom Θ b u := congrArg Subtype.val heq
+  rcases lt_or_gt_of_ne hab with hlt | hgt
+  · refine ⟨b - a, by omega, ?_⟩
+    apply iterHom_injective hΘ a
+    rw [← iterHom_add, Nat.add_sub_cancel' hlt.le, heq']
+  · refine ⟨a - b, by omega, ?_⟩
+    apply iterHom_injective hΘ b
+    rw [← iterHom_add, Nat.add_sub_cancel' hgt.le, heq'.symm]
 
-/-- **Lemma A (Power Above/Below Identity)**:
-If `Φ : Emb (Fin 3) (Fin 3)` fixes an element `v` with `cd v = 1`,
-then EITHER `Φ.pow 6 ≥ id` OR `Φ.pow 6 ≤ id`! -/
-lemma pow_six_monotone_of_fix_cd_one (Φ : Emb (Fin 3) (Fin 3)) {v : FL (Fin 3)}
-    (hv : cd v = 1) (hfix : Φ v = v) :
-    (∀ u, u ≤ Φ.pow 6 u) ∨ (∀ u, Φ.pow 6 u ≤ u) := by
-  have hdpow : ∀ k u, Φ.dual.pow k u = dual (Φ.pow k (dual u)) := by
-    intro k; induction k with
-    | zero => intro u; simp [Emb.pow, Emb.id]
-    | succ k ih => intro u; simp [Emb.pow, Emb.comp_apply, ih]
-  have hfrom_dual : (∀ u, u ≤ Φ.dual.pow 6 u) → ∀ u, Φ.pow 6 u ≤ u := by
-    intro h u
-    have hu := h (dual u)
-    rw [hdpow 6 (dual u), dual_dual, dual_le_dual] at hu
-    exact hu
-  rcases cd_eq_one_cases hv with (rfl | rfl | rfl | rfl) | (rfl | rfl | rfl | rfl)
-  · exact Or.inl (pow_six_ge_id_of_fix_top Φ hfix)
-  · exact Or.inl (pow_six_ge_id_of_fix_pair_sup Φ (by decide) hfix)
-  · exact Or.inl (pow_six_ge_id_of_fix_pair_sup Φ (by decide) hfix)
-  · exact Or.inl (pow_six_ge_id_of_fix_pair_sup Φ (by decide) hfix)
+/-- Lemma 6.11(a) for canonical meetands. -/
+lemma periodic_of_mem_M {Θ : LatticeHom FL3 FL3} (hΘ : Function.Injective Θ)
+    {w u : FL3} (hw : Θ w = w) (hu : u ∈ FL.M w) (hng : ¬ ∃ g, u = FL.gen g) :
+    ∃ d : ℕ, 0 < d ∧ iterHom Θ d u = u := by
+  have hdw : FL.dualHom Θ (FL.dual w) = FL.dual w := by simp [FL.dualHom_apply, hw]
+  have hng' : ¬ ∃ g, FL.dual u = FL.gen g := fun ⟨g, hg⟩ =>
+    hng ⟨g, FL.dual_injective (hg.trans (FL.dual_gen g).symm)⟩
+  rcases periodic_of_mem_J (FL.dualHom_injective hΘ) hdw (FL.mem_M_iff.mp hu) hng' with ⟨d, hd, hfix⟩
+  refine ⟨d, hd, ?_⟩
+  rw [iterHom_dualHom, FL.dualHom_apply, FL.dual_dual] at hfix
+  exact FL.dual_injective hfix
+
+/-- Lemma 6.11(b): descent from a fixed point of complexity `≥ 2` to a complexity-1 child
+of a periodic complexity-2 element. -/
+lemma descent_to_one {Θ : LatticeHom FL3 FL3} (hΘ : Function.Injective Θ)
+    {w : FL3} (hw : Θ w = w) (hc : 2 ≤ FL.complexity w) :
+    ∃ (e d : ℕ) (u v : FL3), 0 < e ∧ 0 < d ∧
+      FL.complexity u = 2 ∧ iterHom Θ e u = u ∧
+      (v ∈ FL.J u ∨ v ∈ FL.M u) ∧ FL.complexity v = 1 ∧ iterHom Θ d v = v := by
+  induction hn : FL.complexity w using Nat.strong_induction_on generalizing Θ w with
+  | _ n ih =>
+    rcases FL.trichotomy w with ⟨g, rfl⟩ | hJ | hM
+    · rw [FL.complexity_gen] at hc; omega
+    · have hsup : (FL.J w).sup FL.complexity = n - 1 := by
+        rw [FL.complexity_of_proper_J hJ] at hn; omega
+      obtain ⟨v, hv, hmax⟩ := Finset.exists_max_image (FL.J w) FL.complexity (FL.J_nonempty w)
+      have hvc : FL.complexity v = n - 1 := by
+        apply le_antisymm
+        · rw [← hsup]; exact Finset.le_sup (f := FL.complexity) hv
+        · rw [← hsup]; exact Finset.sup_le (fun a ha => hmax a ha)
+      have hng_v : ¬ ∃ g, v = FL.gen g := fun hg => by
+        have := FL.complexity_eq_zero_iff.mpr hg; omega
+      rcases periodic_of_mem_J hΘ hw hv hng_v with ⟨d1, hd1, hfixv⟩
+      by_cases hn2 : n = 2
+      · exact ⟨1, d1, w, v, by omega, hd1, by omega, by simpa using hw, Or.inl hv, by omega, hfixv⟩
+      · have hvc2 : 2 ≤ FL.complexity v := by omega
+        rcases ih (n - 1) (by omega) (iterHom_injective hΘ d1) hfixv hvc2 hvc with
+          ⟨e2, d2, u, v', he2, hd2, hcu, hfixu, hmem, hcv', hfixv'⟩
+        refine ⟨d1 * e2, d1 * d2, u, v', Nat.mul_pos hd1 he2, Nat.mul_pos hd1 hd2,
+          hcu, ?_, hmem, hcv', ?_⟩
+        · rw [← iterHom_mul]; exact hfixu
+        · rw [← iterHom_mul]; exact hfixv'
+    · have hsup : (FL.M w).sup FL.complexity = n - 1 := by
+        rw [FL.complexity_of_proper_M hM] at hn; omega
+      obtain ⟨v, hv, hmax⟩ := Finset.exists_max_image (FL.M w) FL.complexity (FL.M_nonempty w)
+      have hvc : FL.complexity v = n - 1 := by
+        apply le_antisymm
+        · rw [← hsup]; exact Finset.le_sup (f := FL.complexity) hv
+        · rw [← hsup]; exact Finset.sup_le (fun a ha => hmax a ha)
+      have hng_v : ¬ ∃ g, v = FL.gen g := fun hg => by
+        have := FL.complexity_eq_zero_iff.mpr hg; omega
+      rcases periodic_of_mem_M hΘ hw hv hng_v with ⟨d1, hd1, hfixv⟩
+      by_cases hn2 : n = 2
+      · exact ⟨1, d1, w, v, by omega, hd1, by omega, by simpa using hw, Or.inr hv, by omega, hfixv⟩
+      · have hvc2 : 2 ≤ FL.complexity v := by omega
+        rcases ih (n - 1) (by omega) (iterHom_injective hΘ d1) hfixv hvc2 hvc with
+          ⟨e2, d2, u, v', he2, hd2, hcu, hfixu, hmem, hcv', hfixv'⟩
+        refine ⟨d1 * e2, d1 * d2, u, v', Nat.mul_pos hd1 he2, Nat.mul_pos hd1 hd2,
+          hcu, ?_, hmem, hcv', ?_⟩
+        · rw [← iterHom_mul]; exact hfixu
+        · rw [← iterHom_mul]; exact hfixv'
+
+def IsInfl (Θ : LatticeHom FL3 FL3) : Prop :=
+  ∀ g : Fin 3, FL.gen g ≤ Θ (FL.gen g)
+
+lemma IsInfl.le_apply {Θ : LatticeHom FL3 FL3} (h : IsInfl Θ) (w : FL3) : w ≤ Θ w := by
+  induction w using FL.ind with | h t =>
+  induction t with
+  | var g => exact h g
+  | sup a b ih1 ih2 => rw [FL.mk_sup, map_sup]; exact sup_le_sup ih1 ih2
+  | inf a b ih1 ih2 => rw [FL.mk_inf, map_inf]; exact inf_le_inf ih1 ih2
+
+/-- Lemma 1: if a self-embedding of `FL (Fin 3)` fixes a join of two distinct generators,
+then it or its square is inflationary. -/
+lemma lem_fixed_join2 {Θ : LatticeHom FL3 FL3} (hΘ : Function.Injective Θ)
+    {x y z : Fin 3} (hxy : x ≠ y) (hxz : x ≠ z) (hyz : y ≠ z)
+    (hfix : Θ (FL.gen x ⊔ FL.gen y) = FL.gen x ⊔ FL.gen y) :
+    IsInfl Θ ∨ IsInfl (iterHom Θ 2) := by
+  have hsup : Θ (FL.gen x) ⊔ Θ (FL.gen y) = FL.gen x ⊔ FL.gen y := by rw [← map_sup, hfix]
+  have hx_le : Θ (FL.gen x) ≤ FL.gen x ⊔ FL.gen y := hsup ▸ le_sup_left
+  have hy_le : Θ (FL.gen y) ≤ FL.gen x ⊔ FL.gen y := hsup ▸ le_sup_right
+  have hz : FL.gen z ≤ Θ (FL.gen z) := by
+    rcases FL.partition_fin3 hxy hxz hyz (Θ (FL.gen z)) with h1 | h2
+    · exact h1
+    · exfalso
+      have hle : Θ (FL.gen z) ≤ Θ (FL.gen x ⊔ FL.gen y) := hfix.symm ▸ h2
+      exact not_gen_le_sup_other hxz hyz (FL.hom_reflects_le hΘ hle)
+  have hcov : ∀ g : Fin 3, g = x ∨ g = y ∨ g = z := fun g => by omega
+  rcases FL.gen_le_sup (le_sup_left.trans hsup.symm.le) with hxx | hxy' <;>
+  rcases FL.gen_le_sup (le_sup_right.trans hsup.symm.le) with hyx | hyy
+  · exfalso
+    have : Θ (FL.gen y) ≤ Θ (FL.gen x) := hy_le.trans (sup_le hxx hyx)
+    exact hxy (FL.gen_le_gen.mp (FL.hom_reflects_le hΘ this)).symm
+  · left
+    intro g
+    rcases hcov g with rfl | rfl | rfl
+    · exact hxx
+    · exact hyy
+    · exact hz
   · right
-    refine hfrom_dual (pow_six_ge_id_of_fix_top Φ.dual ?_)
-    rw [Emb.dual_apply, dual_sup, dual_sup, dual_gen, dual_gen, dual_gen, hfix,
-        dual_inf, dual_inf, dual_gen, dual_gen, dual_gen]
-  · right
-    refine hfrom_dual (@pow_six_ge_id_of_fix_pair_sup Φ.dual 0 1 (by decide) ?_)
-    rw [Emb.dual_apply, dual_sup, dual_gen, dual_gen, hfix, dual_inf, dual_gen, dual_gen]
-  · right
-    refine hfrom_dual (@pow_six_ge_id_of_fix_pair_sup Φ.dual 0 2 (by decide) ?_)
-    rw [Emb.dual_apply, dual_sup, dual_gen, dual_gen, hfix, dual_inf, dual_gen, dual_gen]
-  · right
-    refine hfrom_dual (@pow_six_ge_id_of_fix_pair_sup Φ.dual 1 2 (by decide) ?_)
-    rw [Emb.dual_apply, dual_sup, dual_gen, dual_gen, hfix, dual_inf, dual_gen, dual_gen]
+    intro g
+    rcases hcov g with rfl | rfl | rfl
+    · exact hxy'.trans (OrderHomClass.mono Θ hyx)
+    · exact hyx.trans (OrderHomClass.mono Θ hxy')
+    · exact hz.trans (OrderHomClass.mono Θ hz)
+  · exfalso
+    have : Θ (FL.gen x) ≤ Θ (FL.gen y) := hx_le.trans (sup_le hxy' hyy)
+    exact hxy (FL.gen_le_gen.mp (FL.hom_reflects_le hΘ this))
 
-/-! ### Section 5: The 11-Element Filter `↑bot` (Lemma B) & Two-Generator Movement -/
+/-- Lemma 2: if a positive power of a proper self-embedding fixes a generator,
+so does the self-embedding itself. -/
+lemma power_fixes_gen_imp_fixes_gen {Θ : LatticeHom FL3 FL3}
+    (hΘ : Function.Injective Θ) (hproper : ¬ Function.Surjective Θ)
+    {n : ℕ} (hn : 0 < n) {g : Fin 3} (hfix : iterHom Θ n (FL.gen g) = FL.gen g) :
+    Θ (FL.gen g) = FL.gen g := by
+  cases n with
+  | zero => omega
+  | succ m =>
+    let g' := iterHom Θ m (FL.gen g)
+    have hΘg' : Θ g' = FL.gen g := hfix
+    rcases FL.gen_in_range Θ hΘg'.symm with ⟨h, hh⟩
+    have hg'h : g' = FL.gen h := hΘ (hΘg'.trans hh)
+    by_cases hgh : g = h
+    · rw [← hgh] at hh
+      exact hh.symm
+    · exfalso
+      have hfix_h : iterHom Θ (m + 1) (FL.gen h) = FL.gen h := by
+        rw [← hg'h]
+        change iterHom Θ (m + 1) (iterHom Θ m (FL.gen g)) = iterHom Θ m (FL.gen g)
+        rw [iterHom_succ, ← iterHom_comm, ← iterHom_succ, hfix]
+      have hid := fixes_two_gens_eq_id (iterHom_injective hΘ (m + 1)) hgh hfix hfix_h
+      apply iterHom_not_surjective hproper (Nat.succ_pos m)
+      rw [hid]
+      exact Function.surjective_id
 
-def bot3 : FL (Fin 3) := (x0 ⊔ x1) ⊓ (x0 ⊔ x2) ⊓ (x1 ⊔ x2)
-
-noncomputable def S11 : Finset (FL (Fin 3)) :=
-  open Classical in
-  { x0 ⊔ x1 ⊔ x2,
-    x0 ⊔ x1, x0 ⊔ x2, x1 ⊔ x2,
-    (x0 ⊔ x1) ⊓ (x0 ⊔ x2), (x0 ⊔ x1) ⊓ (x1 ⊔ x2), (x0 ⊔ x2) ⊓ (x1 ⊔ x2),
-    x0 ⊔ bot3, x1 ⊔ bot3, x2 ⊔ bot3,
-    bot3 }
-
-lemma card_S11_le : S11.card ≤ 11 := by
+lemma finset_inf'_le_gen {T : Finset FL3} (hT : T.Nonempty) {g : Fin 3}
+    (h : T.inf' hT id ≤ FL.gen g) : ∃ u ∈ T, u ≤ FL.gen g := by
   classical
-  unfold S11
-  refine (Finset.card_insert_le _ _).trans ?_
-  refine Nat.add_le_add_right ((Finset.card_insert_le _ _).trans ?_) 1
-  refine Nat.add_le_add_right ((Finset.card_insert_le _ _).trans ?_) 1
-  refine Nat.add_le_add_right ((Finset.card_insert_le _ _).trans ?_) 1
-  refine Nat.add_le_add_right ((Finset.card_insert_le _ _).trans ?_) 1
-  refine Nat.add_le_add_right ((Finset.card_insert_le _ _).trans ?_) 1
-  refine Nat.add_le_add_right ((Finset.card_insert_le _ _).trans ?_) 1
-  refine Nat.add_le_add_right ((Finset.card_insert_le _ _).trans ?_) 1
-  refine Nat.add_le_add_right ((Finset.card_insert_le _ _).trans ?_) 1
-  refine Nat.add_le_add_right ((Finset.card_insert_le _ _).trans ?_) 1
+  induction hT using Finset.Nonempty.cons_induction with
+  | singleton a => exact ⟨a, Finset.mem_singleton_self a, by simpa using h⟩
+  | cons a s has hs ih =>
+    rw [Finset.inf'_cons hs] at h
+    rcases FL.inf_le_gen h with h1 | h2
+    · exact ⟨a, Finset.mem_cons_self a s, h1⟩
+    · rcases ih h2 with ⟨v, hv, hvg⟩
+      exact ⟨v, Finset.mem_cons_of_mem hv, hvg⟩
+
+/-- Lemma 3(a) for canonical joinands. -/
+lemma infl_fixes_mem_J {Θ : LatticeHom FL3 FL3} (hΘ : Function.Injective Θ) (hinf : IsInfl Θ)
+    {w u : FL3} (hw : Θ w = w) (hu : u ∈ FL.J w) (hng : ¬ ∃ g, u = FL.gen g) :
+    Θ u = u := by
+  have hmem : Θ u ∈ FL.J w := hw ▸ FL.map_mem_J hΘ hu hng
+  exact (FL.J_antichain hu hmem (hinf.le_apply u)).symm
+
+/-- Lemma 3(a) for canonical meetands. -/
+lemma infl_fixes_mem_M {Θ : LatticeHom FL3 FL3} (hΘ : Function.Injective Θ) (hinf : IsInfl Θ)
+    {w u : FL3} (hw : Θ w = w) (hu : u ∈ FL.M w) (hng : ¬ ∃ g, u = FL.gen g) :
+    Θ u = u := by
+  have hmem : Θ u ∈ FL.M w := hw ▸ FL.map_mem_M hΘ hu hng
+  exact (FL.M_antichain hu hmem (hinf.le_apply u)).symm
+
+/-- Lemma 3(b): if an inflationary self-embedding fixes `w` and generator `g` is a
+canonical meetand of `w`, then it fixes `g`. -/
+lemma infl_fixes_gen_mem_M {Θ : LatticeHom FL3 FL3} (hinf : IsInfl Θ)
+    {w : FL3} (hw : Θ w = w) {g : Fin 3} (hg : FL.gen g ∈ FL.M w) :
+    Θ (FL.gen g) = FL.gen g := by
+  classical
+  have himg : ((FL.M w).image Θ).Nonempty := (FL.M_nonempty w).image Θ
+  have himg_inf : ((FL.M w).image Θ).inf' himg id = w := by
+    rw [Finset.inf'_image]
+    exact (map_finset_inf' Θ (FL.M_nonempty w) id).symm.trans ((congrArg Θ (FL.M_inf' w)).trans hw)
+  have hle : ((FL.M w).image Θ).inf' himg id ≤ FL.gen g := himg_inf.symm ▸ FL.M_le hg
+  rcases finset_inf'_le_gen himg hle with ⟨y, hy, hyg⟩
+  rcases Finset.mem_image.mp hy with ⟨u, hu, rfl⟩
+  have hug : u ≤ FL.gen g := (hinf.le_apply u).trans hyg
+  have heq : u = FL.gen g := FL.M_antichain hu hg hug
+  exact le_antisymm (heq ▸ hyg) (hinf g)
+
+/-! ### Part 4: The 14-element set `T14`, `T11`, Proposition 7.3, Proposition 7.4, Theorem E -/
+
+def otherPair : Fin 3 → FL3
+  | 0 => y0 ⊔ z0
+  | 1 => x0 ⊔ z0
+  | 2 => x0 ⊔ y0
+
+def corner : Fin 3 → FL3
+  | 0 => (x0 ⊔ y0) ⊓ (x0 ⊔ z0)
+  | 1 => (x0 ⊔ y0) ⊓ (y0 ⊔ z0)
+  | 2 => (x0 ⊔ z0) ⊓ (y0 ⊔ z0)
+
+def botB : FL3 := (x0 ⊔ y0) ⊓ (x0 ⊔ z0) ⊓ (y0 ⊔ z0)
+
+def liftG (g : Fin 3) : FL3 := FL.gen g ⊔ botB
+
+noncomputable def T11 : Finset FL3 := by
+  classical
+  exact {top3, botB, otherPair 0, otherPair 1, otherPair 2,
+         corner 0, corner 1, corner 2, liftG 0, liftG 1, liftG 2}
+
+noncomputable def T14 : Finset FL3 := by
+  classical
+  exact {x0, y0, z0} ∪ T11
+
+lemma T11_card_le : T11.card ≤ 11 := by
+  classical
+  unfold T11
+  repeat (refine (Finset.card_insert_le _ _).trans ?_; apply Nat.add_le_add_right)
   simp
 
-lemma bot3_le_pair_01 : bot3 ≤ x0 ⊔ x1 := inf_le_left.trans inf_le_left
-lemma bot3_le_pair_02 : bot3 ≤ x0 ⊔ x2 := inf_le_left.trans inf_le_right
-lemma bot3_le_pair_12 : bot3 ≤ x1 ⊔ x2 := inf_le_right
+lemma gen_le_otherPair {g h : Fin 3} (hne : g ≠ h) : FL.gen g ≤ otherPair h := by
+  fin_cases g <;> fin_cases h
+  all_goals first | exact absurd rfl hne | exact le_sup_left | exact le_sup_right
 
-lemma pair_inf_not_le_bot3 {a b c : Fin 3} (hab : a ≠ b) (hac : a ≠ c) (_hbc : b ≠ c) :
-    ¬ ((gen a ⊔ gen b) ⊓ (gen a ⊔ gen c) ≤ gen b ⊔ gen c) := by
-  intro h
-  rcases whitman h with h1 | h2 | h3 | h4
-  · exact gen_not_le_sup_others hab hac (le_sup_left.trans h1)
-  · exact gen_not_le_sup_others hab hac (le_sup_left.trans h2)
-  · rcases inf_le_gen h3 with h31 | h32
-    · exact hab (gen_le_gen.mp (le_sup_left.trans h31))
-    · exact hab (gen_le_gen.mp (le_sup_left.trans h32))
-  · rcases inf_le_gen h4 with h41 | h42
-    · exact hac (gen_le_gen.mp (le_sup_left.trans h41))
-    · exact hac (gen_le_gen.mp (le_sup_left.trans h42))
+lemma otherPair_eq_sup {g h k : Fin 3} (hgh : g ≠ h) (hgk : g ≠ k) (hhk : h ≠ k) :
+    otherPair k = FL.gen g ⊔ FL.gen h := by
+  fin_cases g <;> fin_cases h <;> fin_cases k
+  all_goals first
+    | exact absurd rfl hgh | exact absurd rfl hgk | exact absurd rfl hhk
+    | rfl | exact sup_comm _ _
 
-/-- Key 4-line lifting lemma for `S11`: if `gen a ≤ v` and `(gen a ⊔ gen b) ⊓ (gen a ⊔ gen c) ≤ bot3 ⊔ v`,
-then `(gen a ⊔ gen b) ⊓ (gen a ⊔ gen c) ≤ v`! -/
-lemma pair_inf_le_of_sup_bot3 {a b c : Fin 3} (hab : a ≠ b) (hac : a ≠ c) (hbc : b ≠ c)
-    {v : FL (Fin 3)} (hav : gen a ≤ v)
-    (h : (gen a ⊔ gen b) ⊓ (gen a ⊔ gen c) ≤ bot3 ⊔ v) :
-    (gen a ⊔ gen b) ⊓ (gen a ⊔ gen c) ≤ v := by
-  have hbot_le : ∀ p q : Fin 3, p ≠ q → bot3 ≤ gen p ⊔ gen q := by
-    intro p q hpq
-    fin_cases p <;> fin_cases q <;> first
-      | exact absurd rfl hpq
-      | exact bot3_le_pair_01
-      | exact bot3_le_pair_02
-      | exact bot3_le_pair_12
-      | exact bot3_le_pair_01.trans (sup_comm ..).le
-      | exact bot3_le_pair_02.trans (sup_comm ..).le
-      | exact bot3_le_pair_12.trans (sup_comm ..).le
-  rcases whitman h with h1 | h2 | h3 | h4
-  · -- `gen a ⊔ gen b ≤ bot3 ⊔ v`, so `gen b ≤ bot3 ⊔ v`, hence `gen b ≤ v`!
-    rcases gen_le_sup (le_sup_right.trans h1) with hb_bot | hbv
-    · exact absurd (hb_bot.trans (hbot_le a c hac)) (gen_not_le_sup_others hab.symm hbc)
-    · exact inf_le_left.trans (sup_le hav hbv)
-  · rcases gen_le_sup (le_sup_right.trans h2) with hc_bot | hcv
-    · exact absurd (hc_bot.trans (hbot_le a b hab)) (gen_not_le_sup_others hac.symm hbc.symm)
-    · exact inf_le_right.trans (sup_le hav hcv)
-  · exact absurd (h3.trans (hbot_le b c hbc)) (pair_inf_not_le_bot3 hab hac hbc)
-  · exact h4
+lemma botB_le_otherPair (g : Fin 3) : botB ≤ otherPair g := by
+  fin_cases g
+  · exact inf_le_right
+  · exact inf_le_left.trans inf_le_right
+  · exact inf_le_left.trans inf_le_left
 
-/-- Key structural dichotomy for the interval `[gen a, (gen a ⊔ gen b) ⊓ (gen a ⊔ gen c)]`:
-joining with `bot3` lands in the 2-element chain `{gen a ⊔ bot3, (gen a ⊔ gen b) ⊓ (gen a ⊔ gen c)}`! -/
-lemma sup_bot3_single_gen (u : FL (Fin 3)) :
-    ∀ a b c : Fin 3, a ≠ b → a ≠ c → b ≠ c →
-      gen a ≤ u → u ≤ (gen a ⊔ gen b) ⊓ (gen a ⊔ gen c) →
-      bot3 ⊔ u = gen a ⊔ bot3 ∨ bot3 ⊔ u = (gen a ⊔ gen b) ⊓ (gen a ⊔ gen c) := by
-  have hbot_le : ∀ p q : Fin 3, p ≠ q → bot3 ≤ gen p ⊔ gen q := by
-    intro p q hpq
-    fin_cases p <;> fin_cases q <;> first
-      | exact absurd rfl hpq
-      | exact bot3_le_pair_01
-      | exact bot3_le_pair_02
-      | exact bot3_le_pair_12
-      | exact bot3_le_pair_01.trans (sup_comm ..).le
-      | exact bot3_le_pair_02.trans (sup_comm ..).le
-      | exact bot3_le_pair_12.trans (sup_comm ..).le
-  have hle_bot : ∀ (a b c : Fin 3), a ≠ b → a ≠ c → b ≠ c → ∀ v : FL (Fin 3),
-      v ≤ gen a ⊔ gen b → v ≤ gen a ⊔ gen c → v ≤ gen b ⊔ gen c → v ≤ bot3 := by
-    intro a b c hab hac hbc v h1 h2 h3
-    have hall : ∀ p q : Fin 3, p ≠ q → v ≤ gen p ⊔ gen q := by
-      intro p q hpq
-      have hp : p = a ∨ p = b ∨ p = c := by omega
-      have hq : q = a ∨ q = b ∨ q = c := by omega
-      rcases hp with rfl | rfl | rfl <;> rcases hq with rfl | rfl | rfl <;> first
-        | exact absurd rfl hpq
-        | exact h1
-        | exact h2
-        | exact h3
-        | exact h1.trans (sup_comm ..).le
-        | exact h2.trans (sup_comm ..).le
-        | exact h3.trans (sup_comm ..).le
-    exact le_inf (le_inf (hall 0 1 (by decide)) (hall 0 2 (by decide))) (hall 1 2 (by decide))
-  obtain ⟨t, rfl⟩ := mk_surjective u
-  induction t with
-  | var i =>
-      intro a b c _ _ _ hge _
-      have hia : a = i := gen_le_gen.mp hge
-      subst hia
-      left; exact sup_comm ..
-  | sup s₁ s₂ ih1 ih2 =>
-      intro a b c hab hac hbc hge hle
-      rw [mk_sup] at hge hle ⊢
-      have hle1 : mk s₁ ≤ (gen a ⊔ gen b) ⊓ (gen a ⊔ gen c) := le_sup_left.trans hle
-      have hle2 : mk s₂ ≤ (gen a ⊔ gen b) ⊓ (gen a ⊔ gen c) := le_sup_right.trans hle
-      by_cases ha1 : gen a ≤ mk s₁
-      · by_cases ha2 : gen a ≤ mk s₂
-        · have hchain : gen a ⊔ bot3 ≤ (gen a ⊔ gen b) ⊓ (gen a ⊔ gen c) :=
-            sup_le (le_inf le_sup_left le_sup_left) (le_inf (hbot_le a b hab) (hbot_le a c hac))
-          have hrew : bot3 ⊔ (mk s₁ ⊔ mk s₂) = (bot3 ⊔ mk s₁) ⊔ (bot3 ⊔ mk s₂) :=
-            le_antisymm
-              (sup_le (le_sup_left.trans le_sup_left)
-                (sup_le (le_sup_right.trans le_sup_left) (le_sup_right.trans le_sup_right)))
-              (sup_le (sup_le le_sup_left (le_sup_left.trans le_sup_right))
-                (sup_le le_sup_left (le_sup_right.trans le_sup_right)))
-          rw [hrew]
-          rcases ih1 a b c hab hac hbc ha1 hle1 with h1 | h1 <;>
-            rcases ih2 a b c hab hac hbc ha2 hle2 with h2 | h2
-          · left; rw [h1, h2, sup_idem]
-          · right; rw [h1, h2, sup_eq_right.mpr hchain]
-          · right; rw [h1, h2, sup_eq_left.mpr hchain]
-          · right; rw [h1, h2, sup_idem]
-        · have hs2_le_bc : mk s₂ ≤ gen b ⊔ gen c :=
-            (split_sup hab hac hbc (mk s₂)).resolve_left ha2
-          have hs2_bot : mk s₂ ≤ bot3 :=
-            hle_bot a b c hab hac hbc (mk s₂) (hle2.trans inf_le_left) (hle2.trans inf_le_right) hs2_le_bc
-          have hrew : bot3 ⊔ (mk s₁ ⊔ mk s₂) = bot3 ⊔ mk s₁ := by
-            rw [sup_comm (mk s₁) (mk s₂), ← sup_assoc, sup_eq_left.mpr hs2_bot]
-          rw [hrew]
-          exact ih1 a b c hab hac hbc ha1 hle1
-      · have hs1_le_bc : mk s₁ ≤ gen b ⊔ gen c :=
-          (split_sup hab hac hbc (mk s₁)).resolve_left ha1
-        have hs1_bot : mk s₁ ≤ bot3 :=
-          hle_bot a b c hab hac hbc (mk s₁) (hle1.trans inf_le_left) (hle1.trans inf_le_right) hs1_le_bc
-        have ha2 : gen a ≤ mk s₂ := (gen_le_sup hge).resolve_left ha1
-        have hrew : bot3 ⊔ (mk s₁ ⊔ mk s₂) = bot3 ⊔ mk s₂ := by
-          rw [← sup_assoc, sup_eq_left.mpr hs1_bot]
-        rw [hrew]
-        exact ih2 a b c hab hac hbc ha2 hle2
-  | inf s₁ s₂ ih1 ih2 =>
-      intro a b c hab hac hbc hge hle
-      rw [mk_inf] at hge hle ⊢
-      have ha1 : gen a ≤ mk s₁ := hge.trans inf_le_left
-      have ha2 : gen a ≤ mk s₂ := hge.trans inf_le_right
-      by_cases h1 : mk s₁ ≤ gen a ⊔ bot3
-      · left
-        exact le_antisymm
-          (sup_le le_sup_right (inf_le_left.trans h1))
-          (sup_le (hge.trans le_sup_right) le_sup_left)
-      · by_cases h2 : mk s₂ ≤ gen a ⊔ bot3
-        · left
-          exact le_antisymm
-            (sup_le le_sup_right (inf_le_right.trans h2))
-            (sup_le (hge.trans le_sup_right) le_sup_left)
-        · have hge_pair : ∀ (r : FL (Fin 3)),
-              (gen a ≤ r → r ≤ (gen a ⊔ gen b) ⊓ (gen a ⊔ gen c) →
-                bot3 ⊔ r = gen a ⊔ bot3 ∨ bot3 ⊔ r = (gen a ⊔ gen b) ⊓ (gen a ⊔ gen c)) →
-              gen a ≤ r → ¬ (r ≤ gen a ⊔ bot3) → (gen a ⊔ gen b) ⊓ (gen a ⊔ gen c) ≤ r := by
-            intro r ihr har hnot
-            by_cases hb : gen b ≤ r
-            · exact inf_le_left.trans (sup_le har hb)
-            · by_cases hc : gen c ≤ r
-              · exact inf_le_right.trans (sup_le har hc)
-              · have hle_ac : r ≤ gen a ⊔ gen c := (split_sup hab.symm hbc hac (r)).resolve_left hb
-                have hle_ab : r ≤ gen a ⊔ gen b := (split_sup hac.symm hbc.symm hab (r)).resolve_left hc
-                rcases ihr har (le_inf hle_ab hle_ac) with hbot_eq | hpair_eq
-                · exact absurd (le_sup_right.trans hbot_eq.le) hnot
-                · exact pair_inf_le_of_sup_bot3 hab hac hbc har hpair_eq.symm.le
-          have hge1 := hge_pair (mk s₁) (ih1 a b c hab hac hbc) ha1 h1
-          have hge2 := hge_pair (mk s₂) (ih2 a b c hab hac hbc) ha2 h2
-          right
-          exact le_antisymm
-            (sup_le (le_inf (hbot_le a b hab) (hbot_le a c hac)) hle)
-            ((le_inf hge1 hge2).trans le_sup_right)
+lemma corner_le_otherPair {g h : Fin 3} (hne : g ≠ h) : corner g ≤ otherPair h := by
+  fin_cases g <;> fin_cases h
+  all_goals first | exact absurd rfl hne | exact inf_le_left | exact inf_le_right
 
-/-- **Every element `u ∈ FL (Fin 3)` satisfies `bot3 ⊔ u ∈ S11`!** -/
-lemma sup_bot3_mem_S11 (u : FL (Fin 3)) : bot3 ⊔ u ∈ S11 := by
+lemma gen_le_corner (g : Fin 3) : FL.gen g ≤ corner g := by
+  fin_cases g
+  · exact le_inf le_sup_left le_sup_left
+  · exact le_inf le_sup_right le_sup_left
+  · exact le_inf le_sup_right le_sup_right
+
+lemma botB_le_corner (g : Fin 3) : botB ≤ corner g := by
+  fin_cases g
+  · exact inf_le_left
+  · exact le_inf (inf_le_left.trans inf_le_left) inf_le_right
+  · exact le_inf (inf_le_left.trans inf_le_right) inf_le_right
+
+lemma liftG_le_corner (g : Fin 3) : liftG g ≤ corner g :=
+  sup_le (gen_le_corner g) (botB_le_corner g)
+
+lemma corner_inf_otherPair_self (g : Fin 3) : corner g ⊓ otherPair g = botB := by
+  apply le_antisymm _ (le_inf (botB_le_corner g) (botB_le_otherPair g))
+  fin_cases g
+  · exact le_rfl
+  · exact le_inf (le_inf (inf_le_left.trans inf_le_left) inf_le_right) (inf_le_left.trans inf_le_right)
+  · exact le_inf (le_inf inf_le_right (inf_le_left.trans inf_le_left)) (inf_le_left.trans inf_le_right)
+
+lemma otherPair_inf_otherPair {g h k : Fin 3} (hgh : g ≠ h) (hgk : g ≠ k) (hhk : h ≠ k) :
+    otherPair g ⊓ otherPair h = corner k := by
+  fin_cases g <;> fin_cases h <;> fin_cases k
+  all_goals first
+    | exact absurd rfl hgh | exact absurd rfl hgk | exact absurd rfl hhk
+    | rfl | exact inf_comm _ _
+
+lemma mem_T11_cases (a : FL3) :
+    a ∈ T11 ↔ a = top3 ∨ a = botB ∨ (∃ g, a = otherPair g) ∨ (∃ g, a = corner g) ∨ (∃ g, a = liftG g) := by
   classical
-  have hmem : ∀ w : FL (Fin 3),
-      (w = x0 ⊔ x1 ⊔ x2 ∨ w = x0 ⊔ x1 ∨ w = x0 ⊔ x2 ∨ w = x1 ⊔ x2 ∨
-       w = (x0 ⊔ x1) ⊓ (x0 ⊔ x2) ∨ w = (x0 ⊔ x1) ⊓ (x1 ⊔ x2) ∨ w = (x0 ⊔ x2) ⊓ (x1 ⊔ x2) ∨
-       w = x0 ⊔ bot3 ∨ w = x1 ⊔ bot3 ∨ w = x2 ⊔ bot3 ∨ w = bot3) → w ∈ S11 := by
-    intro w hw; simp only [S11, Finset.mem_insert, Finset.mem_singleton]; exact hw
-  apply hmem
-  by_cases h0 : x0 ≤ u <;> by_cases h1 : x1 ≤ u <;> by_cases h2 : x2 ≤ u
-  · left
-    exact le_antisymm (sup_le (bot3_le_pair_01.trans le_sup_left) (FL3_le_top u))
-      ((sup_le (sup_le h0 h1) h2).trans le_sup_right)
-  · have hle : u ≤ x0 ⊔ x1 := (split_sup (by decide) (by decide) (by decide) u).resolve_left h2
-    right; left
-    exact le_antisymm (sup_le bot3_le_pair_01 hle) ((sup_le h0 h1).trans le_sup_right)
-  · have hle : u ≤ x0 ⊔ x2 := (split_sup (by decide) (by decide) (by decide) u).resolve_left h1
-    right; right; left
-    exact le_antisymm (sup_le bot3_le_pair_02 hle) ((sup_le h0 h2).trans le_sup_right)
-  · have hle1 : u ≤ x0 ⊔ x2 := (split_sup (by decide) (by decide) (by decide) u).resolve_left h1
-    have hle2 : u ≤ x0 ⊔ x1 := (split_sup (by decide) (by decide) (by decide) u).resolve_left h2
-    rcases sup_bot3_single_gen u 0 1 2 (by decide) (by decide) (by decide) h0 (le_inf hle2 hle1) with h | h
-    · right; right; right; right; right; right; right; left; exact h
-    · right; right; right; right; left; exact h
-  · have hle : u ≤ x1 ⊔ x2 := (split_sup (by decide) (by decide) (by decide) u).resolve_left h0
-    right; right; right; left
-    exact le_antisymm (sup_le bot3_le_pair_12 hle) ((sup_le h1 h2).trans le_sup_right)
-  · have hle0 : u ≤ x1 ⊔ x2 := (split_sup (by decide) (by decide) (by decide) u).resolve_left h0
-    have hle2 : u ≤ x1 ⊔ x0 := (split_sup (by decide) (by decide) (by decide) u).resolve_left h2
-    rcases sup_bot3_single_gen u 1 0 2 (by decide) (by decide) (by decide) h1 (le_inf hle2 hle0) with h | h
-    · right; right; right; right; right; right; right; right; left; exact h
-    · right; right; right; right; right; left
-      rw [h, sup_comm x1 x0]
-  · have hle0 : u ≤ x2 ⊔ x1 := (split_sup (by decide) (by decide) (by decide) u).resolve_left h0
-    have hle1 : u ≤ x2 ⊔ x0 := (split_sup (by decide) (by decide) (by decide) u).resolve_left h1
-    rcases sup_bot3_single_gen u 2 0 1 (by decide) (by decide) (by decide) h2 (le_inf hle1 hle0) with h | h
-    · right; right; right; right; right; right; right; right; right; left; exact h
-    · right; right; right; right; right; right; left
-      rw [h, sup_comm x2 x0, sup_comm x2 x1]
-  · have hle0 : u ≤ x1 ⊔ x2 := (split_sup (by decide) (by decide) (by decide) u).resolve_left h0
-    have hle1 : u ≤ x0 ⊔ x2 := (split_sup (by decide) (by decide) (by decide) u).resolve_left h1
-    have hle2 : u ≤ x0 ⊔ x1 := (split_sup (by decide) (by decide) (by decide) u).resolve_left h2
-    have hbot : u ≤ bot3 := le_inf (le_inf hle2 hle1) hle0
-    right; right; right; right; right; right; right; right; right; right
-    exact sup_eq_left.mpr hbot
+  simp only [T11, Finset.mem_insert, Finset.mem_singleton]
+  constructor
+  · rintro (rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl)
+    · exact Or.inl rfl
+    · exact Or.inr (Or.inl rfl)
+    · exact Or.inr (Or.inr (Or.inl ⟨0, rfl⟩))
+    · exact Or.inr (Or.inr (Or.inl ⟨1, rfl⟩))
+    · exact Or.inr (Or.inr (Or.inl ⟨2, rfl⟩))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨0, rfl⟩)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨1, rfl⟩)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨2, rfl⟩)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr ⟨0, rfl⟩)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr ⟨1, rfl⟩)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr ⟨2, rfl⟩)))
+  · rintro (rfl | rfl | ⟨g, rfl⟩ | ⟨g, rfl⟩ | ⟨g, rfl⟩)
+    · left; rfl
+    · right; left; rfl
+    · fin_cases g <;> simp
+    · fin_cases g <;> simp
+    · fin_cases g <;> simp
 
-lemma mem_S11_of_bot3_le {u : FL (Fin 3)} (h : bot3 ≤ u) : u ∈ S11 := by
-  have heq : bot3 ⊔ u = u := sup_eq_right.mpr h
-  rw [← heq]
-  exact sup_bot3_mem_S11 u
+lemma botB_le_of_mem_T11 {a : FL3} (ha : a ∈ T11) : botB ≤ a := by
+  rcases (mem_T11_cases a).mp ha with rfl | rfl | ⟨g, rfl⟩ | ⟨g, rfl⟩ | ⟨g, rfl⟩
+  · exact le_top3 _
+  · exact le_rfl
+  · exact botB_le_otherPair g
+  · exact botB_le_corner g
+  · exact le_sup_right
 
-/-- **Lemma B (Strict-above-identity on all 3 generators ⇒ `Fix(Ψ) ⊆ ↑bot3 ⊆ S11`)**:
-If `Ψ : Emb (Fin 3) (Fin 3)` satisfies `gen i < Ψ (gen i)` for all `i : Fin 3`,
-then every fixed point `u` of `Ψ` satisfies `bot3 ≤ u`! -/
-lemma fix_all_strict_above_ge_bot3 (Ψ : Emb (Fin 3) (Fin 3))
-    (hstrict : ∀ i : Fin 3, gen i < Ψ (gen i)) :
-    ∀ d : ℕ, ∀ u : FL (Fin 3), cd u = d → Ψ u = u → bot3 ≤ u := by
+lemma T11_inf_closed {a b : FL3} (ha : a ∈ T11) (hb : b ∈ T11) : a ⊓ b ∈ T11 := by
+  have hbot : botB ∈ T11 := (mem_T11_cases _).mpr (Or.inr (Or.inl rfl))
+  have hba : botB ≤ a := botB_le_of_mem_T11 ha
+  have hbb : botB ≤ b := botB_le_of_mem_T11 hb
+  have to_bot : a ⊓ b ≤ botB → a ⊓ b ∈ T11 := fun h => by
+    rw [le_antisymm h (le_inf hba hbb)]; exact hbot
+  have hC : ∀ g, corner g ∈ T11 := fun g => (mem_T11_cases _).mpr (Or.inr (Or.inr (Or.inr (Or.inl ⟨g, rfl⟩))))
+  have inf_pair_corner : ∀ g h : Fin 3, otherPair g ⊓ corner h ∈ T11 := fun g h => by
+    by_cases hgh : g = h
+    · subst hgh; rw [inf_comm, corner_inf_otherPair_self]; exact hbot
+    · rw [inf_eq_right.mpr (corner_le_otherPair (Ne.symm hgh))]; exact hC h
+  have inf_pair_lift : ∀ g h : Fin 3, otherPair g ⊓ liftG h ∈ T11 := fun g h => by
+    by_cases hgh : g = h
+    · subst hgh
+      have hle : otherPair g ⊓ liftG g ≤ botB :=
+        (inf_le_inf_left _ (liftG_le_corner g)).trans (by rw [inf_comm, corner_inf_otherPair_self])
+      rw [le_antisymm hle (le_inf (botB_le_otherPair g) le_sup_right)]; exact hbot
+    · rw [inf_eq_right.mpr ((liftG_le_corner h).trans (corner_le_otherPair (Ne.symm hgh)))]
+      exact (mem_T11_cases _).mpr (Or.inr (Or.inr (Or.inr (Or.inr ⟨h, rfl⟩))))
+  have inf_corner_lift : ∀ g h : Fin 3, corner g ⊓ liftG h ∈ T11 := fun g h => by
+    by_cases hgh : g = h
+    · subst hgh; rw [inf_eq_right.mpr (liftG_le_corner g)]
+      exact (mem_T11_cases _).mpr (Or.inr (Or.inr (Or.inr (Or.inr ⟨g, rfl⟩))))
+    · have hle : corner g ⊓ liftG h ≤ botB :=
+        (inf_le_inf_left _ ((liftG_le_corner h).trans (corner_le_otherPair (Ne.symm hgh)))).trans
+          (corner_inf_otherPair_self g).le
+      rw [le_antisymm hle (le_inf (botB_le_corner g) le_sup_right)]; exact hbot
+  rcases (mem_T11_cases a).mp ha with rfl | rfl | ⟨g, rfl⟩ | ⟨g, rfl⟩ | ⟨g, rfl⟩
+  · rwa [inf_eq_right.mpr (le_top3 b)]
+  · rwa [inf_eq_left.mpr hbb]
+  · rcases (mem_T11_cases b).mp hb with rfl | rfl | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩
+    · rwa [inf_eq_left.mpr (le_top3 _)]
+    · rwa [inf_eq_right.mpr (botB_le_otherPair g)]
+    · by_cases hgh : g = h
+      · subst hgh; rwa [inf_idem]
+      · rcases fin3_third hgh with ⟨k, hgk, hhk, _⟩
+        rw [otherPair_inf_otherPair hgh hgk hhk]; exact hC k
+    · exact inf_pair_corner g h
+    · exact inf_pair_lift g h
+  · rcases (mem_T11_cases b).mp hb with rfl | rfl | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩
+    · rwa [inf_eq_left.mpr (le_top3 _)]
+    · rwa [inf_eq_right.mpr (botB_le_corner g)]
+    · rw [inf_comm]; exact inf_pair_corner h g
+    · by_cases hgh : g = h
+      · subst hgh; rwa [inf_idem]
+      · exact to_bot ((inf_le_inf_left _ (corner_le_otherPair (Ne.symm hgh))).trans
+          (corner_inf_otherPair_self g).le)
+    · exact inf_corner_lift g h
+  · rcases (mem_T11_cases b).mp hb with rfl | rfl | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩
+    · rwa [inf_eq_left.mpr (le_top3 _)]
+    · rwa [inf_eq_right.mpr le_sup_right]
+    · rw [inf_comm]; exact inf_pair_lift h g
+    · rw [inf_comm]; exact inf_corner_lift h g
+    · by_cases hgh : g = h
+      · subst hgh; rwa [inf_idem]
+      · exact to_bot ((inf_le_inf (liftG_le_corner g)
+          ((liftG_le_corner h).trans (corner_le_otherPair (Ne.symm hgh)))).trans
+            (corner_inf_otherPair_self g).le)
+
+lemma mem_T14_iff (a : FL3) :
+    a ∈ T14 ↔ a = x0 ∨ a = y0 ∨ a = z0 ∨ a ∈ T11 := by
   classical
-  have hge : ∀ u : FL (Fin 3), u ≤ Ψ u := emb_ge_id_of_gens Ψ (fun i => (hstrict i).le)
-  have hcov0 : x0 ⊔ (x1 ⊓ x2) ≤ Ψ x0 := upper_cover_gen (by decide) (by decide) (by decide) (hstrict 0)
-  have hcov1 : x1 ⊔ (x0 ⊓ x2) ≤ Ψ x1 := upper_cover_gen (by decide) (by decide) (by decide) (hstrict 1)
-  have hcov2 : x2 ⊔ (x0 ⊓ x1) ≤ Ψ x2 := upper_cover_gen (by decide) (by decide) (by decide) (hstrict 2)
-  intro d
-  induction d using Nat.strong_induction_on with
-  | _ d ih =>
-    intro u hcd hfix
-    by_cases hd0 : d = 0
-    · obtain ⟨i, rfl⟩ := cd_eq_zero_iff.mp (hd0 ▸ hcd)
-      exact absurd hfix.le (not_le_of_gt (hstrict i))
-    · by_cases hd1 : d = 1
-      · rcases cd_eq_one_cases (hd1 ▸ hcd) with (rfl | rfl | rfl | rfl) | (rfl | rfl | rfl | rfl)
-        · exact bot3_le_pair_01.trans le_sup_left
-        · exact bot3_le_pair_01
-        · exact bot3_le_pair_02
-        · exact bot3_le_pair_12
-        · exfalso
-          have hle : x0 ⊓ x2 ≤ Ψ (x0 ⊓ x1 ⊓ x2) := by
-            rw [Ψ.map_inf, Ψ.map_inf]
-            exact le_inf (le_inf (inf_le_left.trans (le_sup_left.trans hcov0)) (le_sup_right.trans hcov1))
-              (inf_le_right.trans (le_sup_left.trans hcov2))
-          rw [hfix] at hle
-          exact inf_others_not_le_gen (by decide) (by decide) (hle.trans (inf_le_left.trans inf_le_right))
-        · exfalso
-          have hle : x1 ⊓ x2 ≤ Ψ (x0 ⊓ x1) := by
-            rw [Ψ.map_inf]
-            exact le_inf (le_sup_right.trans hcov0) (inf_le_left.trans (le_sup_left.trans hcov1))
-          rw [hfix] at hle
-          exact inf_others_not_le_gen (by decide) (by decide) (hle.trans inf_le_left)
-        · exfalso
-          have hle : x1 ⊓ x2 ≤ Ψ (x0 ⊓ x2) := by
-            rw [Ψ.map_inf]
-            exact le_inf (le_sup_right.trans hcov0) (inf_le_right.trans (le_sup_left.trans hcov2))
-          rw [hfix] at hle
-          exact inf_others_not_le_gen (by decide) (by decide) (hle.trans inf_le_left)
-        · exfalso
-          have hle : x0 ⊓ x2 ≤ Ψ (x1 ⊓ x2) := by
-            rw [Ψ.map_inf]
-            exact le_inf (le_sup_right.trans hcov1) (inf_le_right.trans (le_sup_left.trans hcov2))
-          rw [hfix] at hle
-          exact inf_others_not_le_gen (by decide) (by decide) (hle.trans inf_le_left)
-      · have hd2 : 2 ≤ d := by omega
-        rcases trichotomy u with ⟨i, rfl⟩ | ⟨J, hJ⟩ | ⟨M, hM⟩
-        · rw [cd_gen] at hcd; omega
-        · have hex : ∃ a ∈ J, 1 ≤ cd a := by
-            have hsup : 1 ≤ J.sup cd := by rw [cd_eq_of_isCanonJoin hJ] at hcd; omega
-            by_contra hnone
-            push Not at hnone
-            have h0 : J.sup cd ≤ 0 := Finset.sup_le (fun a ha => by have := hnone a ha; omega)
-            omega
-          obtain ⟨a, haJ, hacd⟩ := hex
-          have hng : ¬ ∃ i, a = gen i := by rintro ⟨i, rfl⟩; rw [cd_gen] at hacd; omega
-          obtain ⟨J', hJ', hpres⟩ := emb_isCanonJoin Ψ hJ
-          rw [hfix] at hJ'
-          have hJeq : J' = J := isCanonJoin_unique hJ' hJ
-          rw [hJeq] at hpres
-          have hΨaJ : Ψ a ∈ J := hpres a haJ hng
-          have hafix : Ψ a = a := (hJ.antichain a haJ (Ψ a) hΨaJ (hge a)).symm
-          have halt : cd a < d := by
-            rw [cd_eq_of_isCanonJoin hJ] at hcd
-            have hle : cd a ≤ J.sup cd := Finset.le_sup (f := cd) haJ
-            omega
-          exact (ih (cd a) halt a rfl hafix).trans (hJ.sup_eq ▸ Finset.le_sup' id haJ)
-        · obtain ⟨M', hM', hpres⟩ := emb_isCanonMeet Ψ hM
-          rw [hfix] at hM'
-          have hMeq : M' = M := isCanonMeet_unique hM' hM
-          rw [hMeq] at hpres
-          rw [← hM.inf_eq, Finset.le_inf'_iff]
-          intro a haM
-          have hng : ¬ ∃ i, a = gen i := by
-            rintro ⟨i, rfl⟩
-            have hle : (M.image Ψ).inf' (hM.nonempty.image Ψ) id ≤ gen i := by
-              rw [emb_map_finset_inf' Ψ M hM.nonempty, hM.inf_eq, hfix]
-              exact hM.inf_eq ▸ Finset.inf'_le id haM
-            obtain ⟨y, hy, hyi⟩ := finset_inf_le_gen (M.image Ψ) (hM.nonempty.image Ψ) hle
-            obtain ⟨b, hbM, rfl⟩ := Finset.mem_image.mp hy
-            have hbi : b ≤ gen i := (hge b).trans hyi
-            have hbeq : b = gen i := hM.antichain b hbM (gen i) haM hbi
-            subst hbeq
-            exact not_le_of_gt (hstrict i) hyi
-          have hΨaM : Ψ a ∈ M := hpres a haM hng
-          have hafix : Ψ a = a := (hM.antichain a haM (Ψ a) hΨaM (hge a)).symm
-          have halt : cd a < d := by
-            rw [cd_eq_of_isCanonMeet hM] at hcd
-            have hle : cd a ≤ M.sup cd := Finset.le_sup (f := cd) haM
-            omega
-          exact ih (cd a) halt a rfl hafix
+  simp [T14]
 
-/-- `FL (Fin 3)` has strictly more than 11 elements (12 elements separated by `FL (Fin 3) → Bool`). -/
-lemma FL3_not_emb_into_S11 (Θ : Emb (Fin 3) (Fin 3)) :
-    ¬ (∀ u : FL (Fin 3), Θ u ∈ S11) := by
+lemma mem_T14_of_T11 {a : FL3} (ha : a ∈ T11) : a ∈ T14 :=
+  (mem_T14_iff a).mpr (Or.inr (Or.inr (Or.inr ha)))
+
+/-- Every element of `T14` is `top3`, `botB`, some `otherPair g`, or in the 3-element chain
+`{gen g, liftG g, corner g}` for some `g`. -/
+lemma T14_cases {a : FL3} (ha : a ∈ T14) :
+    a = top3 ∨ a = botB ∨ (∃ g, a = otherPair g) ∨
+    (∃ g, a = FL.gen g ∨ a = liftG g ∨ a = corner g) := by
+  rw [mem_T14_iff] at ha
+  rcases ha with rfl | rfl | rfl | ha11
+  · exact Or.inr (Or.inr (Or.inr ⟨0, Or.inl rfl⟩))
+  · exact Or.inr (Or.inr (Or.inr ⟨1, Or.inl rfl⟩))
+  · exact Or.inr (Or.inr (Or.inr ⟨2, Or.inl rfl⟩))
+  · rcases (mem_T11_cases a).mp ha11 with rfl | rfl | ⟨g, rfl⟩ | ⟨g, rfl⟩ | ⟨g, rfl⟩
+    · exact Or.inl rfl
+    · exact Or.inr (Or.inl rfl)
+    · exact Or.inr (Or.inr (Or.inl ⟨g, rfl⟩))
+    · exact Or.inr (Or.inr (Or.inr ⟨g, Or.inr (Or.inr rfl)⟩))
+    · exact Or.inr (Or.inr (Or.inr ⟨g, Or.inr (Or.inl rfl)⟩))
+
+lemma T14_sup_closed {a b : FL3} (ha : a ∈ T14) (hb : b ∈ T14) : a ⊔ b ∈ T14 := by
+  have htop : top3 ∈ T14 := mem_T14_of_T11 ((mem_T11_cases _).mpr (Or.inl rfl))
+  have hpair : ∀ g, otherPair g ∈ T14 := fun g =>
+    mem_T14_of_T11 ((mem_T11_cases _).mpr (Or.inr (Or.inr (Or.inl ⟨g, rfl⟩))))
+  have hbot_sup : ∀ u ∈ T14, u ⊔ botB ∈ T14 := fun u hu => by
+    rw [mem_T14_iff] at hu
+    rcases hu with rfl | rfl | rfl | hu11
+    · exact mem_T14_of_T11 ((mem_T11_cases _).mpr (Or.inr (Or.inr (Or.inr (Or.inr ⟨0, rfl⟩)))))
+    · exact mem_T14_of_T11 ((mem_T11_cases _).mpr (Or.inr (Or.inr (Or.inr (Or.inr ⟨1, rfl⟩)))))
+    · exact mem_T14_of_T11 ((mem_T11_cases _).mpr (Or.inr (Or.inr (Or.inr (Or.inr ⟨2, rfl⟩)))))
+    · rw [sup_eq_left.mpr (botB_le_of_mem_T11 hu11)]; exact mem_T14_of_T11 hu11
+  have chain_bounds : ∀ g u, (u = FL.gen g ∨ u = liftG g ∨ u = corner g) →
+      FL.gen g ≤ u ∧ u ≤ corner g := by
+    rintro g _ (rfl | rfl | rfl)
+    · exact ⟨le_rfl, gen_le_corner g⟩
+    · exact ⟨le_sup_left, liftG_le_corner g⟩
+    · exact ⟨gen_le_corner g, le_rfl⟩
+  have sup_top_of_gen_pair : ∀ g u, FL.gen g ≤ u → u ⊔ otherPair g = top3 := fun g u hgu => by
+    apply le_antisymm (le_top3 _)
+    rcases fin3_other_two g with ⟨i, j, hij, hig, hjg⟩
+    have hp : otherPair g = FL.gen i ⊔ FL.gen j := otherPair_eq_sup hij hig hjg
+    have hcov : ∀ v : Fin 3, FL.gen v ≤ u ⊔ otherPair g := fun v => by
+      have : v = i ∨ v = j ∨ v = g := by omega
+      rcases this with rfl | rfl | rfl
+      · exact (gen_le_otherPair hig).trans le_sup_right
+      · exact (gen_le_otherPair hjg).trans le_sup_right
+      · exact hgu.trans le_sup_left
+    exact sup_le (sup_le (hcov 0) (hcov 1)) (hcov 2)
+  have sup_pair_chain : ∀ g h u, (u = FL.gen h ∨ u = liftG h ∨ u = corner h) →
+      otherPair g ⊔ u ∈ T14 := fun g h u hu => by
+    rcases chain_bounds h u hu with ⟨h1, h2⟩
+    by_cases hgh : g = h
+    · subst hgh; rw [sup_comm, sup_top_of_gen_pair g u h1]; exact htop
+    · rw [sup_eq_left.mpr (h2.trans (corner_le_otherPair (Ne.symm hgh)))]; exact hpair g
+  rcases T14_cases ha with rfl | rfl | ⟨g, rfl⟩ | ⟨g, hga⟩
+  · rw [sup_eq_left.mpr (le_top3 b)]; exact htop
+  · rw [sup_comm]; exact hbot_sup b hb
+  · rcases T14_cases hb with rfl | rfl | ⟨h, rfl⟩ | ⟨h, hhb⟩
+    · rw [sup_eq_right.mpr (le_top3 _)]; exact htop
+    · exact hbot_sup _ ha
+    · by_cases hgh : g = h
+      · subst hgh; rwa [sup_idem]
+      · rw [sup_top_of_gen_pair h (otherPair g) (gen_le_otherPair (Ne.symm hgh))]; exact htop
+    · exact sup_pair_chain g h b hhb
+  · rcases T14_cases hb with rfl | rfl | ⟨h, rfl⟩ | ⟨h, hhb⟩
+    · rw [sup_eq_right.mpr (le_top3 _)]; exact htop
+    · exact hbot_sup _ ha
+    · rw [sup_comm]; exact sup_pair_chain h g a hga
+    · by_cases hgh : g = h
+      · subst hgh
+        have hgl : FL.gen g ≤ liftG g := le_sup_left
+        rcases hga with rfl | rfl | rfl <;> rcases hhb with rfl | rfl | rfl
+        · rwa [sup_idem]
+        · rwa [sup_eq_right.mpr hgl]
+        · rwa [sup_eq_right.mpr (gen_le_corner g)]
+        · rwa [sup_eq_left.mpr hgl]
+        · rwa [sup_idem]
+        · rwa [sup_eq_right.mpr (liftG_le_corner g)]
+        · rwa [sup_eq_left.mpr (gen_le_corner g)]
+        · rwa [sup_eq_left.mpr (liftG_le_corner g)]
+        · rwa [sup_idem]
+      · rcases fin3_third hgh with ⟨k, hgk, hhk, _⟩
+        rcases chain_bounds g a hga with ⟨ha1, ha2⟩
+        rcases chain_bounds h b hhb with ⟨hb1, hb2⟩
+        have heq : a ⊔ b = otherPair k := le_antisymm
+          (sup_le (ha2.trans (corner_le_otherPair hgk)) (hb2.trans (corner_le_otherPair hhk)))
+          (by rw [otherPair_eq_sup hgh hgk hhk]; exact sup_le_sup ha1 hb1)
+        rw [heq]; exact hpair k
+
+lemma T14_finset_sup' {S : Finset FL3} (hS : S.Nonempty) (hsub : ∀ u ∈ S, u ∈ T14) :
+    S.sup' hS id ∈ T14 := by
   classical
-  intro hall
-  let v0 : Term (Fin 3) := Term.var 0
-  let v1 : Term (Fin 3) := Term.var 1
-  let v2 : Term (Fin 3) := Term.var 2
-  let ts : Fin 12 → Term (Fin 3)
-    | 0 => v0
-    | 1 => v1
-    | 2 => v2
-    | 3 => Term.sup v0 v1
-    | 4 => Term.sup v0 v2
-    | 5 => Term.sup v1 v2
-    | 6 => Term.sup (Term.sup v0 v1) v2
-    | 7 => Term.inf v0 v1
-    | 8 => Term.inf v0 v2
-    | 9 => Term.inf v1 v2
-    | 10 => Term.inf (Term.inf v0 v1) v2
-    | 11 => Term.sup v0 (Term.inf v1 v2)
-  let ev (b0 b1 b2 : Bool) : FL (Fin 3) → Bool :=
-    evalHom (fun i : Fin 3 => match i with | 0 => b0 | 1 => b1 | 2 => b2)
-  have h12inj : Function.Injective (fun i : Fin 12 => mk (ts i)) := by
-    intro i j hij
-    by_contra hne
-    have htr : ∀ b0 b1 b2 : Bool, ev b0 b1 b2 (mk (ts i)) = ev b0 b1 b2 (mk (ts j)) :=
-      fun b0 b1 b2 => congrArg (ev b0 b1 b2) hij
-    have : ∀ i j : Fin 12, i ≠ j →
-        ∃ b0 b1 b2 : Bool,
-          Term.eval (fun k : Fin 3 => match k with | 0 => b0 | 1 => b1 | 2 => b2) (ts i) ≠
-          Term.eval (fun k : Fin 3 => match k with | 0 => b0 | 1 => b1 | 2 => b2) (ts j) := by
-      decide
-    obtain ⟨b0, b1, b2, hdiff⟩ := this i j hne
-    exact hdiff (htr b0 b1 b2)
-  have hcard12 : 12 ≤ S11.card := by
-    have hinj : Function.Injective (fun i : Fin 12 => Θ (mk (ts i))) := Θ.inj.comp h12inj
-    have hsub : (Finset.univ.image (fun i : Fin 12 => Θ (mk (ts i)))) ⊆ S11 := by
-      intro y hy
-      obtain ⟨i, _, rfl⟩ := Finset.mem_image.mp hy
-      exact hall (mk (ts i))
-    calc 12 = (Finset.univ : Finset (Fin 12)).card := by simp
-      _ = (Finset.univ.image (fun i : Fin 12 => Θ (mk (ts i)))).card :=
-          (Finset.card_image_of_injective _ hinj).symm
-      _ ≤ S11.card := Finset.card_le_card hsub
-  have hle11 := card_S11_le
+  induction hS using Finset.Nonempty.cons_induction with
+  | singleton a => simpa using hsub a (Finset.mem_singleton_self a)
+  | cons a s has hs ih =>
+    rw [Finset.sup'_cons hs]
+    exact T14_sup_closed (hsub a (Finset.mem_cons_self a s))
+      (ih (fun u hu => hsub u (Finset.mem_cons_of_mem hu)))
+
+lemma T11_finset_inf' {S : Finset FL3} (hS : S.Nonempty) (hsub : ∀ u ∈ S, u ∈ T11) :
+    S.inf' hS id ∈ T11 := by
+  classical
+  induction hS using Finset.Nonempty.cons_induction with
+  | singleton a => simpa using hsub a (Finset.mem_singleton_self a)
+  | cons a s has hs ih =>
+    rw [Finset.inf'_cons hs]
+    exact T11_inf_closed (hsub a (Finset.mem_cons_self a s))
+      (ih (fun u hu => hsub u (Finset.mem_cons_of_mem hu)))
+
+lemma gen_mem_T14 (g : Fin 3) : FL.gen g ∈ T14 := by
+  rw [mem_T14_iff]
+  fin_cases g
+  · exact Or.inl rfl
+  · exact Or.inr (Or.inl rfl)
+  · exact Or.inr (Or.inr (Or.inl rfl))
+
+lemma mem_T11_of_mem_T14_not_gen {w : FL3} (hw : w ∈ T14) (hng : ¬ ∃ g, w = FL.gen g) :
+    w ∈ T11 := by
+  rw [mem_T14_iff] at hw
+  rcases hw with rfl | rfl | rfl | h11
+  · exact absurd ⟨0, rfl⟩ hng
+  · exact absurd ⟨1, rfl⟩ hng
+  · exact absurd ⟨2, rfl⟩ hng
+  · exact h11
+
+/-- Proposition 7.3: every fixed point of a strictly inflationary self-embedding lies in `T11`. -/
+lemma strict_infl_fix_mem_T11 {Ψ : LatticeHom FL3 FL3} (hΨ : Function.Injective Ψ)
+    (hinf : IsInfl Ψ) (hstrict : ∀ g : Fin 3, Ψ (FL.gen g) ≠ FL.gen g)
+    {w : FL3} (hw : Ψ w = w) : w ∈ T11 := by
+  induction hn : FL.minSize w using Nat.strong_induction_on generalizing w with
+  | _ n ih =>
+    rcases FL.trichotomy w with ⟨g, rfl⟩ | hJ | hM
+    · exact absurd hw (hstrict g)
+    · have hsub : ∀ u ∈ FL.J w, u ∈ T14 := by
+        intro u hu
+        by_cases hg : ∃ g, u = FL.gen g
+        · rcases hg with ⟨g, rfl⟩; exact gen_mem_T14 g
+        · have hfixu := infl_fixes_mem_J hΨ hinf hw hu hg
+          have hu11 := ih (FL.minSize u) (hn ▸ FL.minSize_lt_of_mem_J hJ hu) hfixu rfl
+          exact (mem_T14_iff u).mpr (Or.inr (Or.inr (Or.inr hu11)))
+      have hw14 : w ∈ T14 := FL.J_sup' w ▸ T14_finset_sup' (FL.J_nonempty w) hsub
+      have hng_w : ¬ ∃ g, w = FL.gen g := fun ⟨g, hg⟩ => hstrict g (hg ▸ hw)
+      exact mem_T11_of_mem_T14_not_gen hw14 hng_w
+    · have hsub : ∀ u ∈ FL.M w, u ∈ T11 := by
+        intro u hu
+        by_cases hg : ∃ g, u = FL.gen g
+        · rcases hg with ⟨g, rfl⟩
+          exact absurd (infl_fixes_gen_mem_M hinf hw hu) (hstrict g)
+        · have hfixu := infl_fixes_mem_M hΨ hinf hw hu hg
+          exact ih (FL.minSize u) (hn ▸ FL.minSize_lt_of_mem_M hM hu) hfixu rfl
+      exact FL.M_inf' w ▸ T11_finset_inf' (FL.M_nonempty w) hsub
+
+/-- Twelve explicit elements of `FL (Fin 3)` that are pairwise distinct
+(verified by evaluating in the Boolean lattice `(Fin 3 → Bool) → Bool`). -/
+def twelveElts : Fin 12 → FL3
+  | 0 => x0
+  | 1 => y0
+  | 2 => z0
+  | 3 => x0 ⊔ y0
+  | 4 => x0 ⊔ z0
+  | 5 => y0 ⊔ z0
+  | 6 => x0 ⊔ y0 ⊔ z0
+  | 7 => x0 ⊓ y0
+  | 8 => x0 ⊓ z0
+  | 9 => y0 ⊓ z0
+  | 10 => x0 ⊓ y0 ⊓ z0
+  | 11 => botB
+
+def twelveBool : Fin 12 → Bool → Bool → Bool → Bool
+  | 0, a, _, _ => a
+  | 1, _, b, _ => b
+  | 2, _, _, c => c
+  | 3, a, b, _ => a || b
+  | 4, a, _, c => a || c
+  | 5, _, b, c => b || c
+  | 6, a, b, c => a || b || c
+  | 7, a, b, _ => a && b
+  | 8, a, _, c => a && c
+  | 9, _, b, c => b && c
+  | 10, a, b, c => a && b && c
+  | 11, a, b, c => (a || b) && (a || c) && (b || c)
+
+lemma twelveBool_injective : Function.Injective twelveBool := by
+  intro i j hij
+  have h : ∀ a b c : Bool, twelveBool i a b c = twelveBool j a b c := fun a b c =>
+    congrFun (congrFun (congrFun hij a) b) c
+  revert i j h
+  decide
+
+lemma twelveElts_injective : Function.Injective twelveElts := by
+  let ev : LatticeHom FL3 (Bool → Bool → Bool → Bool) :=
+    FL.lift (fun i a b c => match i with | 0 => a | 1 => b | 2 => c)
+  have hev : ∀ k : Fin 12, ev (twelveElts k) = twelveBool k := by
+    intro k
+    fin_cases k <;> (ext a b c; simp [ev, twelveElts, twelveBool, x0, y0, z0, botB])
+  intro i j hij
+  exact twelveBool_injective (by rw [← hev i, ← hev j, hij])
+
+lemma complexity_w2 : 2 ≤ FL.complexity (x0 ⊔ (y0 ⊓ z0)) := by
+  let w := x0 ⊔ (y0 ⊓ z0)
+  have hy_not : ¬ y0 ≤ w := by
+    intro h
+    rcases FL.gen_le_sup h with h1 | h2
+    · exact absurd (FL.gen_le_gen.mp h1) (by decide)
+    · exact absurd (FL.gen_le_gen.mp (h2.trans inf_le_right)) (by decide)
+  have hz_not : ¬ z0 ≤ w := by
+    intro h
+    rcases FL.gen_le_sup h with h1 | h2
+    · exact absurd (FL.gen_le_gen.mp h1) (by decide)
+    · exact absurd (FL.gen_le_gen.mp (h2.trans inf_le_left)) (by decide)
+  have hx_not : ¬ x0 ≤ y0 ⊓ z0 := fun h => absurd (FL.gen_le_gen.mp (h.trans inf_le_left)) (by decide)
+  have hyz_not : ¬ y0 ⊓ z0 ≤ x0 := fun h => by
+    rcases FL.inf_le_gen h with h1 | h2
+    · exact absurd (FL.gen_le_gen.mp h1) (by decide)
+    · exact absurd (FL.gen_le_gen.mp h2) (by decide)
+  classical
+  have hcanon : FL.IsCanonJoin w {x0, y0 ⊓ z0} := by
+    refine ⟨by simp, by simp [w], ?_, ?_⟩
+    · intro a ha b hb hab
+      simp only [Finset.mem_insert, Finset.mem_singleton] at ha hb
+      rcases ha with rfl | rfl <;> rcases hb with rfl | rfl
+      · rfl
+      · exact absurd hab hx_not
+      · exact absurd hab hyz_not
+      · rfl
+    · intro a ha
+      simp only [Finset.mem_insert, Finset.mem_singleton] at ha
+      rcases ha with rfl | rfl
+      · exact FL.IsJoinPrimeBelow.of_gen le_sup_left
+      · exact FL.IsJoinPrimeBelow.of_inf le_sup_right hy_not hz_not
+  have hJw : FL.J w = {x0, y0 ⊓ z0} := FL.J_eq_of_isCanonJoin hcanon
+  have hne : x0 ≠ y0 ⊓ z0 := fun h => hx_not h.le
+  have hcard : 2 ≤ (FL.J w).card := by rw [hJw, Finset.card_pair hne]
+  have hng : ¬ ∃ g, y0 ⊓ z0 = FL.gen g := by
+    rintro ⟨g, hg⟩
+    have h1 : g = 1 := FL.gen_le_gen.mp (hg.symm.le.trans inf_le_left)
+    have h2 : g = 2 := FL.gen_le_gen.mp (hg.symm.le.trans inf_le_right)
+    omega
+  have hc1 : 1 ≤ FL.complexity (y0 ⊓ z0) := by
+    have : FL.complexity (y0 ⊓ z0) ≠ 0 := fun h0 => hng (FL.complexity_eq_zero_iff.mp h0)
+    omega
+  rw [FL.complexity_of_proper_J hcard]
+  have hle : FL.complexity (y0 ⊓ z0) ≤ (FL.J w).sup FL.complexity :=
+    Finset.le_sup (f := FL.complexity) (by simp [hJw])
   omega
 
-/-- **Two-Generator Movement Theorem (2 lines!)**:
-A proper self-embedding `Ψ : Emb (Fin 3) (Fin 3)` with `Ψ ≥ id` CANNOT fix two distinct generators! -/
-lemma not_fix_two_gens_ge (Ψ : Emb (Fin 3) (Fin 3)) (hprop : IsProper Ψ)
-    (hge : ∀ u, u ≤ Ψ u) {a b : Fin 3} (hab : a ≠ b)
-    (ha : Ψ (gen a) = gen a) (hb : Ψ (gen b) = gen b) : False := by
-  have ⟨c, hca, hcb⟩ : ∃ c : Fin 3, c ≠ a ∧ c ≠ b := by
-    fin_cases a <;> fin_cases b <;> first | exact absurd rfl hab | exact ⟨0, by decide, by decide⟩ | exact ⟨1, by decide, by decide⟩ | exact ⟨2, by decide, by decide⟩
-  have hclt : gen c < Ψ (gen c) := by
-    apply lt_of_le_of_ne (hge (gen c))
-    intro hceq
-    apply hprop
-    have hid : Ψ.hom = LatticeHom.id (FL (Fin 3)) := by
-      refine hom_ext fun i => ?_
-      have : i = a ∨ i = b ∨ i = c := by omega
-      rcases this with rfl | rfl | rfl
-      · exact ha
-      · exact hb
-      · exact hceq.symm
-    intro y; exact ⟨y, DFunLike.congr_fun hid y⟩
-  have hcov : gen c ⊔ (gen a ⊓ gen b) ≤ Ψ (gen c) := upper_cover_gen hca hcb hab hclt
-  have hle : Ψ (gen a ⊓ gen b) ≤ Ψ (gen c) := by
-    rw [Ψ.map_inf, ha, hb]
-    exact le_sup_right.trans hcov
-  exact inf_others_not_le_gen hca hcb (Ψ.le_iff.mp hle)
-
-/-! ### Section 6: Lemma C (`Fix(Ψ) ⊆ ↑(z ⊓ (x ⊔ y))`) & Final Contradiction -/
-
-/-- **Lemma C**: If `Ψ : Emb (Fin 3) (Fin 3)` fixes `x2` and moves `x0, x1` strictly upward,
-then EVERY fixed point `u` of `Ψ` satisfies `x2 ⊓ (x0 ⊔ x1) ≤ u`! -/
-lemma fix_two_strict_above_ge_z0 (Ψ : Emb (Fin 3) (Fin 3))
-    (h0 : x0 < Ψ x0) (h1 : x1 < Ψ x1) (h2 : Ψ x2 = x2) :
-    ∀ d : ℕ, ∀ u : FL (Fin 3), cd u = d → Ψ u = u → x2 ⊓ (x0 ⊔ x1) ≤ u := by
+lemma complexity_one_J_is_pair {v : FL3} (hJv : 2 ≤ (FL.J v).card)
+    (hcv : FL.complexity v = 1) (hne_top : v ≠ top3) :
+    ∃ x y : Fin 3, x ≠ y ∧ v = FL.gen x ⊔ FL.gen y := by
+  have hallgen : ∀ a ∈ FL.J v, ∃ g : Fin 3, a = FL.gen g := fun a ha => by
+    have h1 : FL.complexity a ≤ (FL.J v).sup FL.complexity := Finset.le_sup (f := FL.complexity) ha
+    have h2 := FL.complexity_of_proper_J hJv
+    exact FL.complexity_eq_zero_iff.mp (by omega)
   classical
-  have hge : ∀ u : FL (Fin 3), u ≤ Ψ u := emb_ge_id_of_gens Ψ (fun i => by
-    fin_cases i; exact h0.le; exact h1.le; exact h2.symm.le)
-  have hcov0 : x0 ⊔ (x1 ⊓ x2) ≤ Ψ x0 := upper_cover_gen (by decide) (by decide) (by decide) h0
-  have hcov1 : x1 ⊔ (x0 ⊓ x2) ≤ Ψ x1 := upper_cover_gen (by decide) (by decide) (by decide) h1
-  intro d
-  induction d using Nat.strong_induction_on with
-  | _ d ih =>
-    intro u hcd hfix
-    by_cases hd0 : d = 0
-    · obtain ⟨i, rfl⟩ := cd_eq_zero_iff.mp (hd0 ▸ hcd)
-      fin_cases i
-      · exact absurd hfix.le (not_le_of_gt h0)
-      · exact absurd hfix.le (not_le_of_gt h1)
-      · exact inf_le_left
-    · by_cases hd1 : d = 1
-      · rcases cd_eq_one_cases (hd1 ▸ hcd) with (rfl | rfl | rfl | rfl) | (rfl | rfl | rfl | rfl)
-        · exact inf_le_right.trans le_sup_left
-        · exact inf_le_right
-        · exact inf_le_left.trans le_sup_right
-        · exact inf_le_left.trans le_sup_right
-        · exfalso
-          have hle : x1 ⊓ x2 ≤ Ψ (x0 ⊓ x1 ⊓ x2) := by
-            rw [Ψ.map_inf, Ψ.map_inf, h2]
-            exact le_inf (le_inf (le_sup_right.trans hcov0) (inf_le_left.trans (le_sup_left.trans hcov1))) inf_le_right
-          rw [hfix] at hle
-          exact inf_others_not_le_gen (by decide) (by decide) (hle.trans (inf_le_left.trans inf_le_left))
-        · exfalso
-          have hle : x1 ⊓ x2 ≤ Ψ (x0 ⊓ x1) := by
-            rw [Ψ.map_inf]
-            exact le_inf (le_sup_right.trans hcov0) (inf_le_left.trans (le_sup_left.trans hcov1))
-          rw [hfix] at hle
-          exact inf_others_not_le_gen (by decide) (by decide) (hle.trans inf_le_left)
-        · exfalso
-          have hle : x1 ⊓ x2 ≤ Ψ (x0 ⊓ x2) := by
-            rw [Ψ.map_inf, h2]
-            exact le_inf (le_sup_right.trans hcov0) inf_le_right
-          rw [hfix] at hle
-          exact inf_others_not_le_gen (by decide) (by decide) (hle.trans inf_le_left)
-        · exfalso
-          have hle : x0 ⊓ x2 ≤ Ψ (x1 ⊓ x2) := by
-            rw [Ψ.map_inf, h2]
-            exact le_inf (le_sup_right.trans hcov1) inf_le_right
-          rw [hfix] at hle
-          exact inf_others_not_le_gen (by decide) (by decide) (hle.trans inf_le_left)
-      · have hd2 : 2 ≤ d := by omega
-        rcases trichotomy u with ⟨i, rfl⟩ | ⟨J, hJ⟩ | ⟨M, hM⟩
-        · rw [cd_gen] at hcd; omega
-        · have hex : ∃ a ∈ J, 1 ≤ cd a := by
-            have hsup : 1 ≤ J.sup cd := by rw [cd_eq_of_isCanonJoin hJ] at hcd; omega
-            by_contra hnone
-            push Not at hnone
-            have h0' : J.sup cd ≤ 0 := Finset.sup_le (fun a ha => by have := hnone a ha; omega)
-            omega
-          obtain ⟨a, haJ, hacd⟩ := hex
-          have hng : ¬ ∃ i, a = gen i := by rintro ⟨i, rfl⟩; rw [cd_gen] at hacd; omega
-          obtain ⟨J', hJ', hpres⟩ := emb_isCanonJoin Ψ hJ
-          rw [hfix] at hJ'
-          have hJeq : J' = J := isCanonJoin_unique hJ' hJ
-          rw [hJeq] at hpres
-          have hΨaJ : Ψ a ∈ J := hpres a haJ hng
-          have hafix : Ψ a = a := (hJ.antichain a haJ (Ψ a) hΨaJ (hge a)).symm
-          have halt : cd a < d := by
-            rw [cd_eq_of_isCanonJoin hJ] at hcd
-            have hle : cd a ≤ J.sup cd := Finset.le_sup (f := cd) haJ
-            omega
-          exact (ih (cd a) halt a rfl hafix).trans (hJ.sup_eq ▸ Finset.le_sup' id haJ)
-        · obtain ⟨M', hM', hpres⟩ := emb_isCanonMeet Ψ hM
-          rw [hfix] at hM'
-          have hMeq : M' = M := isCanonMeet_unique hM' hM
-          rw [hMeq] at hpres
-          rw [← hM.inf_eq, Finset.le_inf'_iff]
-          intro a haM
-          by_cases hgen : ∃ i, a = gen i
-          · obtain ⟨i, rfl⟩ := hgen
-            fin_cases i
-            · exfalso
-              have hle : (M.image Ψ).inf' (hM.nonempty.image Ψ) id ≤ x0 := by
-                rw [emb_map_finset_inf' Ψ M hM.nonempty, hM.inf_eq, hfix]
-                exact hM.inf_eq ▸ Finset.inf'_le id haM
-              obtain ⟨y, hy, hy0⟩ := finset_inf_le_gen (M.image Ψ) (hM.nonempty.image Ψ) hle
-              obtain ⟨b, hbM, rfl⟩ := Finset.mem_image.mp hy
-              have hbeq : b = x0 := hM.antichain b hbM x0 haM ((hge b).trans hy0)
-              subst hbeq
-              exact not_le_of_gt h0 hy0
-            · exfalso
-              have hle : (M.image Ψ).inf' (hM.nonempty.image Ψ) id ≤ x1 := by
-                rw [emb_map_finset_inf' Ψ M hM.nonempty, hM.inf_eq, hfix]
-                exact hM.inf_eq ▸ Finset.inf'_le id haM
-              obtain ⟨y, hy, hy1⟩ := finset_inf_le_gen (M.image Ψ) (hM.nonempty.image Ψ) hle
-              obtain ⟨b, hbM, rfl⟩ := Finset.mem_image.mp hy
-              have hbeq : b = x1 := hM.antichain b hbM x1 haM ((hge b).trans hy1)
-              subst hbeq
-              exact not_le_of_gt h1 hy1
-            · exact inf_le_left
-          · have hΨaM : Ψ a ∈ M := hpres a haM hgen
-            have hafix : Ψ a = a := (hM.antichain a haM (Ψ a) hΨaM (hge a)).symm
-            have halt : cd a < d := by
-              rw [cd_eq_of_isCanonMeet hM] at hcd
-              have hle : cd a ≤ M.sup cd := Finset.le_sup (f := cd) haM
-              omega
-            exact ih (cd a) halt a rfl hafix
+  let G : Finset (Fin 3) := Finset.univ.filter (fun g => FL.gen g ∈ FL.J v)
+  have hJeq : FL.J v = G.image FL.gen := by
+    ext a
+    simp only [Finset.mem_image, Finset.mem_filter, Finset.mem_univ, true_and, G]
+    exact ⟨fun ha => by rcases hallgen a ha with ⟨g, rfl⟩; exact ⟨g, ha, rfl⟩,
+           fun ⟨g, hg, hga⟩ => hga ▸ hg⟩
+  have hGcard : G.card = (FL.J v).card := by
+    rw [hJeq, Finset.card_image_of_injective _ FL.gen_injective]
+  have hGle3 : G.card ≤ 3 := (Finset.card_le_univ G).trans (by simp)
+  have hGne3 : G.card ≠ 3 := by
+    intro h3
+    have hGuniv : G = Finset.univ := Finset.eq_univ_of_card G (by simpa using h3)
+    apply hne_top
+    rw [← FL.J_sup' v]
+    apply le_antisymm (le_top3 _)
+    have hmem : ∀ i : Fin 3, FL.gen i ∈ FL.J v := fun i => by
+      rw [hJeq, hGuniv]; exact Finset.mem_image_of_mem _ (Finset.mem_univ i)
+    exact sup_le (sup_le (Finset.le_sup' (f := id) (hmem 0)) (Finset.le_sup' (f := id) (hmem 1)))
+      (Finset.le_sup' (f := id) (hmem 2))
+  rcases Finset.card_eq_two.mp (by omega : G.card = 2) with ⟨x, y, hxy, hGxy⟩
+  refine ⟨x, y, hxy, ?_⟩
+  rw [← FL.J_sup' v]
+  have hJpair : FL.J v = {FL.gen x, FL.gen y} := by rw [hJeq, hGxy]; simp
+  simp [hJpair]
 
-/-- **4-Line Final Kill**: No self-embedding `Ψ₁ : Emb (Fin 3) (Fin 3)` fixing `x2` can have
-`x2 ⊓ (x0 ⊔ x1) ≤ Ψ₁ x0`! -/
-lemma no_emb_fixing_x2_above_z0 (Ψ₁ : Emb (Fin 3) (Fin 3))
-    (hz : Ψ₁ x2 = x2) (h0 : x2 ⊓ (x0 ⊔ x1) ≤ Ψ₁ x0) : False := by
-  have ha : Ψ₁ x0 ≤ x0 ⊔ x1 := by
-    rcases @split_sup 2 0 1 (by decide) (by decide) (by decide) (Ψ₁ x0) with hge | hle
+lemma ne_top3_of_child {u v : FL3} (hv_mem : v ∈ FL.J u ∨ v ∈ FL.M u)
+    (hcu : FL.complexity u = 2) (hcv : FL.complexity v = 1) : v ≠ top3 := by
+  intro htop
+  rcases hv_mem with hvJ | hvM
+  · have hJ2 : 2 ≤ (FL.J u).card := by
+      rcases FL.trichotomy u with ⟨g, rfl⟩ | hJ | hM
+      · rw [FL.complexity_gen] at hcu; omega
+      · exact hJ
+      · exfalso
+        have hc1 : (FL.J u).card = 1 := by
+          have := (FL.J_nonempty u).card_pos
+          have : ¬ 2 ≤ (FL.J u).card := fun hJ => FL.not_both_proper u ⟨hJ, hM⟩
+          omega
+        rw [FL.J_eq_singleton_iff.mpr hc1, Finset.mem_singleton] at hvJ
+        subst hvJ; omega
+    rcases Finset.one_lt_card.mp (by omega : 1 < (FL.J u).card) with ⟨a, ha, b, hb, hab⟩
+    by_cases hva : v = a
+    · exact hab (FL.J_antichain hb ha (hva ▸ htop ▸ le_top3 b)).symm
+    · exact hva (FL.J_antichain ha hvJ (htop ▸ le_top3 a)).symm
+  · have hM2 : 2 ≤ (FL.M u).card := by
+      rcases FL.trichotomy u with ⟨g, rfl⟩ | hJ | hM
+      · rw [FL.complexity_gen] at hcu; omega
+      · exfalso
+        have hc1 : (FL.M u).card = 1 := by
+          have := (FL.M_nonempty u).card_pos
+          have : ¬ 2 ≤ (FL.M u).card := fun hM => FL.not_both_proper u ⟨hJ, hM⟩
+          omega
+        rw [FL.M_card] at hc1
+        rw [FL.mem_M_iff, FL.J_eq_singleton_iff.mpr hc1, Finset.mem_singleton] at hvM
+        have : v = u := FL.dual_injective hvM
+        subst this; omega
+      · exact hM
+    rcases Finset.one_lt_card.mp (by omega : 1 < (FL.M u).card) with ⟨a, ha, b, hb, hab⟩
+    by_cases hva : v = a
+    · exact hab (FL.M_antichain hb ha (hva ▸ htop ▸ le_top3 b)).symm
+    · exact hva (FL.M_antichain ha hvM (htop ▸ le_top3 a)).symm
+
+lemma complexity_one_is_pair {u v : FL3} (hv_mem : v ∈ FL.J u ∨ v ∈ FL.M u)
+    (hcu : FL.complexity u = 2) (hcv : FL.complexity v = 1) :
+    (∃ x y : Fin 3, x ≠ y ∧ v = FL.gen x ⊔ FL.gen y) ∨
+    (∃ x y : Fin 3, x ≠ y ∧ v = FL.gen x ⊓ FL.gen y) := by
+  rcases FL.trichotomy v with ⟨g, rfl⟩ | hJv | hMv
+  · rw [FL.complexity_gen] at hcv; omega
+  · exact Or.inl (complexity_one_J_is_pair hJv hcv (ne_top3_of_child hv_mem hcu hcv))
+  · right
+    have hmem_d : FL.dual v ∈ FL.J (FL.dual u) ∨ FL.dual v ∈ FL.M (FL.dual u) := by
+      rcases hv_mem with hvJ | hvM
+      · exact Or.inr (by rw [FL.mem_M_iff, FL.dual_dual, FL.dual_dual]; exact hvJ)
+      · exact Or.inl (FL.mem_M_iff.mp hvM)
+    have hne : FL.dual v ≠ top3 :=
+      ne_top3_of_child hmem_d (by rwa [FL.complexity_dual]) (by rwa [FL.complexity_dual])
+    rcases complexity_one_J_is_pair (FL.M_card v ▸ hMv) (by rwa [FL.complexity_dual]) hne with
+      ⟨x, y, hxy, heq⟩
+    refine ⟨x, y, hxy, FL.dual_injective ?_⟩
+    simpa [FL.dual_inf] using heq
+
+/-- Proposition 7.4: if a proper self-embedding `Θ` fixes the image of a self-embedding `ι`
+pointwise, then some positive power of `Θ` or of `dualHom Θ` is inflationary and fixes
+the image of `ι` (or `dualHom ι`) pointwise. -/
+lemma exists_infl_power {Θ ι : LatticeHom FL3 FL3}
+    (hΘ : Function.Injective Θ) (hι : Function.Injective ι)
+    (hfix : ∀ w, Θ (ι w) = ι w) :
+    (∃ m : ℕ, 0 < m ∧ IsInfl (iterHom Θ m)) ∨
+    (∃ m : ℕ, 0 < m ∧ IsInfl (iterHom (FL.dualHom Θ) m)) := by
+  let w0 := ι (x0 ⊔ (y0 ⊓ z0))
+  have hc : 2 ≤ FL.complexity w0 := complexity_w2.trans (FL.complexity_le_map hι _)
+  rcases descent_to_one hΘ (hfix _) hc with ⟨e, d, u, v, _, hd, hcu, _, hvmem, hcv, hfixv⟩
+  rcases complexity_one_is_pair hvmem hcu hcv with ⟨x, y, hxy, rfl⟩ | ⟨x, y, hxy, rfl⟩
+  · left
+    rcases fin3_third hxy with ⟨z, hxz, hyz, _⟩
+    rcases lem_fixed_join2 (iterHom_injective hΘ d) hxy hxz hyz hfixv with h1 | h2
+    · exact ⟨d, hd, h1⟩
+    · refine ⟨d * 2, by omega, fun g => ?_⟩
+      rw [← iterHom_mul]; exact h2 g
+  · right
+    rcases fin3_third hxy with ⟨z, hxz, hyz, _⟩
+    have hfixv' : iterHom (FL.dualHom Θ) d (FL.gen x ⊔ FL.gen y) = FL.gen x ⊔ FL.gen y := by
+      rw [iterHom_dualHom, FL.dualHom_apply, FL.dual_sup, FL.dual_gen, FL.dual_gen, hfixv,
+          FL.dual_inf, FL.dual_gen, FL.dual_gen]
+    rcases lem_fixed_join2 (iterHom_injective (FL.dualHom_injective hΘ) d) hxy hxz hyz hfixv' with h1 | h2
+    · exact ⟨d, hd, h1⟩
+    · refine ⟨d * 2, by omega, fun g => ?_⟩
+      rw [← iterHom_mul]; exact h2 g
+
+/-- Theorem E: every proper self-embedding of `FL (Fin 3)` fixing the image of a self-embedding
+pointwise fixes some generator. -/
+lemma fixes_gen_of_fix_embedding {Θ ι : LatticeHom FL3 FL3}
+    (hΘ : Function.Injective Θ) (hproper : ¬ Function.Surjective Θ)
+    (hι : Function.Injective ι) (hfix : ∀ w, Θ (ι w) = ι w) :
+    ∃ g : Fin 3, Θ (FL.gen g) = FL.gen g := by
+  have no_strict : ∀ (Ψ σ : LatticeHom FL3 FL3),
+      Function.Injective Ψ → IsInfl Ψ → Function.Injective σ →
+      (∀ w, Ψ (σ w) = σ w) → ∃ g : Fin 3, Ψ (FL.gen g) = FL.gen g := by
+    intro Ψ σ hΨ hinf hσ hfixσ
+    by_contra hall
+    push Not at hall
+    have hsub : ∀ k : Fin 12, σ (twelveElts k) ∈ T11 := fun k =>
+      strict_infl_fix_mem_T11 hΨ hinf hall (hfixσ (twelveElts k))
+    let f : Fin 12 → {w // w ∈ T11} := fun k => ⟨σ (twelveElts k), hsub k⟩
+    have hfinj : Function.Injective f := fun a b hab =>
+      twelveElts_injective (hσ (congrArg Subtype.val hab))
+    have hcard : 12 ≤ T11.card := by
+      simpa using Fintype.card_le_of_injective f hfinj
+    have := T11_card_le
+    omega
+  rcases exists_infl_power hΘ hι hfix with ⟨m, hm, hinf⟩ | ⟨m, hm, hinf⟩
+  · have hfixm : ∀ w, iterHom Θ m (ι w) = ι w := fun w => iterHom_fix (hfix w) m
+    rcases no_strict (iterHom Θ m) ι (iterHom_injective hΘ m) hinf hι hfixm with ⟨g, hg⟩
+    exact ⟨g, power_fixes_gen_imp_fixes_gen hΘ hproper hm hg⟩
+  · have hfixd : ∀ w, FL.dualHom Θ (FL.dualHom ι w) = FL.dualHom ι w := fun w => by
+      simp [FL.dualHom_apply, hfix]
+    have hfixm : ∀ w, iterHom (FL.dualHom Θ) m (FL.dualHom ι w) = FL.dualHom ι w :=
+      fun w => iterHom_fix (hfixd w) m
+    rcases no_strict (iterHom (FL.dualHom Θ) m) (FL.dualHom ι)
+        (iterHom_injective (FL.dualHom_injective hΘ) m) hinf (FL.dualHom_injective hι) hfixm with
+      ⟨g, hg⟩
+    have hdg := power_fixes_gen_imp_fixes_gen (FL.dualHom_injective hΘ)
+      (dualHom_not_surjective hproper) hm hg
+    refine ⟨g, FL.dual_injective ?_⟩
+    simpa [FL.dualHom_apply] using hdg
+
+/-! ### Part 5: Lemma 5, Lemma 8.1 (Core), Theorem G, and Theorem H (Dean's Problem) -/
+
+/-- Lemma 5: an inflationary self-embedding fixing `z` and moving `x` and `y` fixes only
+elements above `z ⊓ (x ⊔ y)`. -/
+lemma infl_fix_ge_c {Ψ : LatticeHom FL3 FL3} (hΨ : Function.Injective Ψ) (hinf : IsInfl Ψ)
+    {x y z : Fin 3} (hxy : x ≠ y) (hxz : x ≠ z) (hyz : y ≠ z)
+    (hx : Ψ (FL.gen x) ≠ FL.gen x) (hy : Ψ (FL.gen y) ≠ FL.gen y)
+    {w : FL3} (hw : Ψ w = w) :
+    FL.gen z ⊓ (FL.gen x ⊔ FL.gen y) ≤ w := by
+  let c := FL.gen z ⊓ (FL.gen x ⊔ FL.gen y)
+  have hcov : ∀ g : Fin 3, g = x ∨ g = y ∨ g = z := fun g => by omega
+  have hgen_eq_z : ∀ g : Fin 3, Ψ (FL.gen g) = FL.gen g → g = z := by
+    intro g hg
+    rcases hcov g with rfl | rfl | rfl
+    · exact absurd hg hx
+    · exact absurd hg hy
+    · rfl
+  have hc_le_pair : ∀ g₁ g₂ : Fin 3, g₁ ≠ g₂ → c ≤ FL.gen g₁ ⊔ FL.gen g₂ := by
+    intro g₁ g₂ hne
+    rcases hcov g₁ with rfl | rfl | rfl <;> rcases hcov g₂ with rfl | rfl | rfl
+    · exact absurd rfl hne
+    · exact inf_le_right
+    · exact inf_le_left.trans le_sup_right
+    · rw [sup_comm]; exact inf_le_right
+    · exact absurd rfl hne
+    · exact inf_le_left.trans le_sup_right
+    · exact inf_le_left.trans le_sup_left
+    · exact inf_le_left.trans le_sup_left
+    · exact absurd rfl hne
+  induction hn : FL.minSize w using Nat.strong_induction_on generalizing w with
+  | _ n ih =>
+    rcases FL.trichotomy w with ⟨g, rfl⟩ | hJ | hM
+    · rw [hgen_eq_z g hw]; exact inf_le_left
+    · by_cases hex : ∃ u ∈ FL.J w, ¬ ∃ g, u = FL.gen g
+      · rcases hex with ⟨u, hu, hng⟩
+        have hfixu := infl_fixes_mem_J hΨ hinf hw hu hng
+        exact (ih (FL.minSize u) (hn ▸ FL.minSize_lt_of_mem_J hJ hu) hfixu rfl).trans (FL.J_le hu)
+      · push Not at hex
+        rcases Finset.one_lt_card.mp (by omega : 1 < (FL.J w).card) with ⟨a, ha, b, hb, hab⟩
+        rcases hex a ha with ⟨g₁, rfl⟩
+        rcases hex b hb with ⟨g₂, rfl⟩
+        have hne : g₁ ≠ g₂ := fun h => hab (h ▸ rfl)
+        exact (hc_le_pair g₁ g₂ hne).trans (sup_le (FL.J_le ha) (FL.J_le hb))
+    · rw [← FL.M_inf' w]
+      refine Finset.le_inf' (FL.M_nonempty w) _ (fun u hu => ?_)
+      by_cases hg : ∃ g, u = FL.gen g
+      · rcases hg with ⟨g, rfl⟩
+        rw [hgen_eq_z g (infl_fixes_gen_mem_M hinf hw hu)]
+        exact inf_le_left
+      · have hfixu := infl_fixes_mem_M hΨ hinf hw hu hg
+        exact ih (FL.minSize u) (hn ▸ FL.minSize_lt_of_mem_M hM hu) hfixu rfl
+
+/-- Lemma 8.1 (the core): no proper inflationary self-embedding `Ψ` can fix the image of a
+self-embedding `Θ₁` that fixes a generator `z`. -/
+lemma core_contradiction {Θ₁ Ψ : LatticeHom FL3 FL3}
+    (hΘ₁ : Function.Injective Θ₁) (hΨ : Function.Injective Ψ)
+    (hproper : ¬ Function.Surjective Ψ) (hinf : IsInfl Ψ)
+    {z : Fin 3} (hz : Θ₁ (FL.gen z) = FL.gen z)
+    (hfix : ∀ w, Ψ (Θ₁ w) = Θ₁ w) : False := by
+  rcases fin3_other_two z with ⟨x, y, hxy, hxz, hyz⟩
+  have hΨz : Ψ (FL.gen z) = FL.gen z := by rw [← hz, hfix]
+  have hΨx : Ψ (FL.gen x) ≠ FL.gen x := fun hx =>
+    hproper (by rw [fixes_two_gens_eq_id hΨ hxz hx hΨz]; exact Function.surjective_id)
+  have hΨy : Ψ (FL.gen y) ≠ FL.gen y := fun hy =>
+    hproper (by rw [fixes_two_gens_eq_id hΨ hyz hy hΨz]; exact Function.surjective_id)
+  have hc_le_b : FL.gen z ⊓ (FL.gen x ⊔ FL.gen y) ≤ Θ₁ (FL.gen y) :=
+    infl_fix_ge_c hΨ hinf hxy hxz hyz hΨx hΨy (hfix (FL.gen y))
+  have ha_le_xy : Θ₁ (FL.gen x ⊔ FL.gen y) ≤ FL.gen x ⊔ FL.gen y := by
+    rcases FL.partition_fin3 hxy hxz hyz (Θ₁ (FL.gen x ⊔ FL.gen y)) with h1 | h2
     · exfalso
-      change x2 ≤ Ψ₁ x0 at hge
-      rw [← hz] at hge
-      have : (2 : Fin 3) = 0 := gen_le_gen.mp (Ψ₁.le_iff.mp hge)
-      exact (by decide : (2 : Fin 3) ≠ 0) this
-    · exact hle
-  have hb : Ψ₁ x1 ≤ x0 ⊔ x1 := by
-    rcases @split_sup 2 0 1 (by decide) (by decide) (by decide) (Ψ₁ x1) with hge | hle
-    · exfalso
-      change x2 ≤ Ψ₁ x1 at hge
-      rw [← hz] at hge
-      have : (2 : Fin 3) = 1 := gen_le_gen.mp (Ψ₁.le_iff.mp hge)
-      exact (by decide : (2 : Fin 3) ≠ 1) this
-    · exact hle
-  have hle : Ψ₁ (x2 ⊓ (x0 ⊔ x1)) ≤ Ψ₁ x0 := by
-    rw [Ψ₁.map_inf, Ψ₁.map_sup, hz]
-    exact (inf_le_inf_left x2 (sup_le ha hb)).trans h0
-  have hbad : x2 ⊓ (x0 ⊔ x1) ≤ x0 := Ψ₁.le_iff.mp hle
-  rcases inf_le_gen hbad with h20 | h010
-  · exact (by decide : (2 : Fin 3) ≠ 0) (gen_le_gen.mp h20)
-  · exact (by decide : (1 : Fin 3) ≠ 0) (gen_le_gen.mp (le_sup_right.trans h010))
+      have h1' : Θ₁ (FL.gen z) ≤ Θ₁ (FL.gen x ⊔ FL.gen y) := hz.symm ▸ h1
+      exact not_gen_le_sup_other hxz hyz (FL.hom_reflects_le hΘ₁ h1')
+    · exact h2
+  have ha_le : Θ₁ (FL.gen x) ≤ FL.gen x ⊔ FL.gen y :=
+    (OrderHomClass.mono Θ₁ le_sup_left).trans ha_le_xy
+  have hle : Θ₁ (FL.gen z ⊓ FL.gen x) ≤ Θ₁ (FL.gen y) := by
+    rw [map_inf, hz]
+    exact (inf_le_inf le_rfl ha_le).trans hc_le_b
+  have hzx_le_y : FL.gen z ⊓ FL.gen x ≤ FL.gen y := FL.hom_reflects_le hΘ₁ hle
+  rcases FL.inf_le_gen hzx_le_y with h1 | h2
+  · exact hyz (FL.gen_le_gen.mp h1).symm
+  · exact hxy (FL.gen_le_gen.mp h2)
 
-/-- No coherent triple of proper self-embeddings exists in `FL (Fin 3)`! -/
-lemma no_coherent_triple (Θ₀ Θ₁ Θ₂ : Emb (Fin 3) (Fin 3))
-    (hprop₁ : IsProper Θ₁) (hprop₂ : IsProper Θ₂)
-    (h₁₀ : ∀ u, Θ₁ (Θ₀ u) = Θ₀ u) (h₂₁ : ∀ u, Θ₂ (Θ₁ u) = Θ₁ u) : False := by
-  have upgrade : ∀ (E Θ : Emb (Fin 3) (Fin 3)), IsProper Θ → (∀ u, Θ (E u) = E u) →
-      ∃ Ψ : Emb (Fin 3) (Fin 3), IsProper Ψ ∧ (∀ u, Ψ (E u) = E u) ∧
-        (∀ v, Θ v = v → Ψ v = v) ∧ (∀ u, ∃ w, Ψ u = Θ w) ∧
-        ((∀ u, u ≤ Ψ u) ∨ (∀ u, Ψ u ≤ u)) := by
-    intro E Θ hprop hfixE
-    have hcd1 : 1 ≤ cd (E (x0 ⊔ x1)) := by
-      have h01 : 1 ≤ cd (x0 ⊔ x1) := by
-        by_contra h
-        have h0 : cd (x0 ⊔ x1) = 0 := by omega
-        obtain ⟨i, hi⟩ := cd_eq_zero_iff.mp h0
-        have h0i : (0 : Fin 3) = i := gen_le_gen.mp (le_sup_left.trans hi.le)
-        have h1i : (1 : Fin 3) = i := gen_le_gen.mp (le_sup_right.trans hi.le)
-        exact (by decide : (0 : Fin 3) ≠ 1) (h0i.trans h1i.symm)
-      exact h01.trans (cd_le_emb E (x0 ⊔ x1))
-    obtain ⟨m, hmpos, v, hv1, hvfix⟩ := exists_pow_fix_cd_one (cd (E (x0 ⊔ x1))) Θ (E (x0 ⊔ x1)) rfl hcd1 (hfixE _)
-    let Ψ : Emb (Fin 3) (Fin 3) := (Θ.pow m).pow 6
-    have hΨ_eq : ∀ a, Ψ a = Θ.pow (m * 6) a := by
-      intro a
-      change (Θ.pow m).pow 6 a = Θ.pow (m * 6) a
-      rw [Emb.pow_apply, Emb.pow_apply]
-      have : ∀ k z, (Θ.pow m : FL (Fin 3) → FL (Fin 3))^[k] z = (Θ : FL (Fin 3) → FL (Fin 3))^[m * k] z := by
-        intro k z; induction k with
-        | zero => simp
-        | succ k ih =>
-            rw [Function.iterate_succ_apply', ih, Emb.pow_apply, ← Function.iterate_add_apply]
-            congr 1; ring
-      exact this 6 a
-    have hpos : 0 < m * 6 := Nat.mul_pos hmpos (by omega)
-    have hΨ_in_im : ∀ u, ∃ w, Ψ u = Θ w := by
-      intro u
-      obtain ⟨k, hk⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hpos)
-      refine ⟨Θ.pow k u, ?_⟩
-      rw [hΨ_eq, hk]; rfl
-    have hΨ_prop : IsProper Ψ := by
-      intro hsurj; apply hprop; intro y
-      obtain ⟨u, hu⟩ := hsurj y
-      obtain ⟨w, hw⟩ := hΨ_in_im u
-      exact ⟨w, hw.symm.trans hu⟩
-    have hΨ_fix : ∀ v, Θ v = v → Ψ v = v := by
-      intro w hw
-      rw [hΨ_eq, Emb.pow_apply]
-      exact Function.iterate_fixed hw (m * 6)
-    exact ⟨Ψ, hΨ_prop, fun u => hΨ_fix (E u) (hfixE u), hΨ_fix, hΨ_in_im,
-      pow_six_monotone_of_fix_cd_one (Θ.pow m) hv1 hvfix⟩
-  obtain ⟨Ψ₁, hΨ₁_prop, hΨ₁_fix0, _, hΨ₁_im, hΨ₁_mono⟩ := upgrade Θ₀ Θ₁ hprop₁ h₁₀
-  obtain ⟨Ψ₂, hΨ₂_prop, hΨ₂_fix1, _, _, hΨ₂_mono⟩ := upgrade Θ₁ Θ₂ hprop₂ h₂₁
-  have hΨ₂_fixΨ₁ : ∀ u, Ψ₂ (Ψ₁ u) = Ψ₁ u := by
-    intro u
-    obtain ⟨w, hw⟩ := hΨ₁_im u
-    rw [hw]; exact hΨ₂_fix1 w
-  have hex_fix_gen : ∀ (E Ψ : Emb (Fin 3) (Fin 3)),
-      (∀ u, Ψ (E u) = E u) → ((∀ u, u ≤ Ψ u) ∨ (∀ u, Ψ u ≤ u)) →
-      ∃ i : Fin 3, Ψ (gen i) = gen i := by
-    intro E Ψ hfixE hmono
-    by_contra hnone
-    push Not at hnone
-    rcases hmono with hge | hle
-    · have hstrict : ∀ i : Fin 3, gen i < Ψ (gen i) := fun i =>
-        lt_of_le_of_ne (hge (gen i)) (Ne.symm (hnone i))
-      exact FL3_not_emb_into_S11 E (fun u =>
-        mem_S11_of_bot3_le (fix_all_strict_above_ge_bot3 Ψ hstrict (cd (E u)) (E u) rfl (hfixE u)))
-    · have hstrictd : ∀ i : Fin 3, gen i < Ψ.dual (gen i) := by
-        intro i
-        apply lt_of_le_of_ne
-        · rw [Emb.dual_apply, dual_gen, ← dual_le_dual, dual_dual, dual_gen]; exact hle (gen i)
-        · intro heq; apply hnone i
-          rw [Emb.dual_apply, dual_gen] at heq
-          have := congrArg dual heq; simpa using this.symm
-      have hfixd : ∀ u, Ψ.dual (E.dual u) = E.dual u := by
-        intro u; simp [Emb.dual_apply, hfixE (dual u)]
-      exact FL3_not_emb_into_S11 E.dual (fun u =>
-        mem_S11_of_bot3_le (fix_all_strict_above_ge_bot3 Ψ.dual hstrictd (cd (E.dual u)) (E.dual u) rfl (hfixd u)))
-  obtain ⟨k, hk⟩ := hex_fix_gen Θ₀ Ψ₁ hΨ₁_fix0 hΨ₁_mono
-  let π : Fin 3 ≃ Fin 3 := Equiv.swap k 2
-  let conj : Emb (Fin 3) (Fin 3) → Emb (Fin 3) (Fin 3) := fun e =>
-    { hom :=
-        { toFun := fun u => mapEquiv π (e ((mapEquiv π).symm u))
-          map_sup' := fun a b => by
-            simp only [OrderIso.map_sup, e.map_sup]
-          map_inf' := fun a b => by
-            simp only [OrderIso.map_inf, e.map_inf] }
-      inj := (mapEquiv π).injective.comp (e.inj.comp (mapEquiv π).symm.injective) }
-  let Φ₁ := conj Ψ₁
-  let Φ₂ := conj Ψ₂
-  have hΦ₁_x2 : Φ₁ x2 = x2 := by
-    change mapEquiv π (Ψ₁ ((mapEquiv π).symm (gen 2))) = gen 2
-    have hsym : (mapEquiv π).symm (gen 2) = gen k := by
-      apply (mapEquiv π).injective
-      simp [π]
-    rw [hsym, hk]
-    simp [π]
-  have hΦ₂_fix1 : ∀ u, Φ₂ (Φ₁ u) = Φ₁ u := by
-    intro u
-    change mapEquiv π (Ψ₂ ((mapEquiv π).symm (mapEquiv π (Ψ₁ ((mapEquiv π).symm u))))) =
-      mapEquiv π (Ψ₁ ((mapEquiv π).symm u))
-    simp [hΨ₂_fixΨ₁]
-  have hΦ₂_x2 : Φ₂ x2 = x2 := by
-    have := hΦ₂_fix1 x2; rw [hΦ₁_x2] at this; exact this
-  have hΦ₂_prop : IsProper Φ₂ := by
-    intro hsurj; apply hΨ₂_prop; intro y
-    obtain ⟨u, hu⟩ := hsurj (mapEquiv π y)
-    exact ⟨(mapEquiv π).symm u, (mapEquiv π).injective hu⟩
-  have hΦ₂_mono : (∀ u, u ≤ Φ₂ u) ∨ (∀ u, Φ₂ u ≤ u) := by
-    rcases hΨ₂_mono with hge | hle
-    · left; intro u
-      change u ≤ mapEquiv π (Ψ₂ ((mapEquiv π).symm u))
-      have h := hge ((mapEquiv π).symm u)
-      have h' := (mapEquiv π).monotone h
-      simpa using h'
-    · right; intro u
-      change mapEquiv π (Ψ₂ ((mapEquiv π).symm u)) ≤ u
-      have h := hle ((mapEquiv π).symm u)
-      have h' := (mapEquiv π).monotone h
-      simpa using h'
-  rcases hΦ₂_mono with hge | hle
-  · have h0 : x0 < Φ₂ x0 := lt_of_le_of_ne (hge x0) (fun heq =>
-      not_fix_two_gens_ge Φ₂ hΦ₂_prop hge (by decide) heq.symm hΦ₂_x2)
-    have h1 : x1 < Φ₂ x1 := lt_of_le_of_ne (hge x1) (fun heq =>
-      not_fix_two_gens_ge Φ₂ hΦ₂_prop hge (by decide) heq.symm hΦ₂_x2)
-    have hz0 : x2 ⊓ (x0 ⊔ x1) ≤ Φ₁ x0 :=
-      fix_two_strict_above_ge_z0 Φ₂ h0 h1 hΦ₂_x2 (cd (Φ₁ x0)) (Φ₁ x0) rfl (hΦ₂_fix1 x0)
-    exact no_emb_fixing_x2_above_z0 Φ₁ hΦ₁_x2 hz0
-  · have hΦ₂d_ge : ∀ u, u ≤ Φ₂.dual u := by
-      intro u; rw [Emb.dual_apply, ← dual_le_dual, dual_dual]; exact hle (dual u)
-    have hΦ₂d_prop : IsProper Φ₂.dual := by
-      intro hsurj; apply hΦ₂_prop; intro y
-      obtain ⟨u, hu⟩ := hsurj (dual y)
-      refine ⟨dual u, ?_⟩
-      have := congrArg dual hu; simpa [Emb.dual_apply] using this
-    have hΦ₁d_x2 : Φ₁.dual x2 = x2 := by simp [Emb.dual_apply, hΦ₁_x2]
-    have hΦ₂d_x2 : Φ₂.dual x2 = x2 := by simp [Emb.dual_apply, hΦ₂_x2]
-    have hΦ₂d_fix1 : ∀ u, Φ₂.dual (Φ₁.dual u) = Φ₁.dual u := by
-      intro u; simp [Emb.dual_apply, hΦ₂_fix1 (dual u)]
-    have h0 : x0 < Φ₂.dual x0 := lt_of_le_of_ne (hΦ₂d_ge x0) (fun heq =>
-      not_fix_two_gens_ge Φ₂.dual hΦ₂d_prop hΦ₂d_ge (by decide) heq.symm hΦ₂d_x2)
-    have h1 : x1 < Φ₂.dual x1 := lt_of_le_of_ne (hΦ₂d_ge x1) (fun heq =>
-      not_fix_two_gens_ge Φ₂.dual hΦ₂d_prop hΦ₂d_ge (by decide) heq.symm hΦ₂d_x2)
-    have hz0 : x2 ⊓ (x0 ⊔ x1) ≤ Φ₁.dual x0 :=
-      fix_two_strict_above_ge_z0 Φ₂.dual h0 h1 hΦ₂d_x2 (cd (Φ₁.dual x0)) (Φ₁.dual x0) rfl (hΦ₂d_fix1 x0)
-    exact no_emb_fixing_x2_above_z0 Φ₁.dual hΦ₁d_x2 hz0
+/-- Theorem G: there is no coherent chain of length three in `FL (Fin 3)`. -/
+lemma no_coherent3 {Θ₀ Θ₁ Θ₂ : LatticeHom FL3 FL3}
+    (h0 : Function.Injective Θ₀) (h1 : Function.Injective Θ₁) (h2 : Function.Injective Θ₂)
+    (hp1 : ¬ Function.Surjective Θ₁) (hp2 : ¬ Function.Surjective Θ₂)
+    (h10 : ∀ w, Θ₁ (Θ₀ w) = Θ₀ w) (h21 : ∀ w, Θ₂ (Θ₁ w) = Θ₁ w) : False := by
+  rcases fixes_gen_of_fix_embedding h1 hp1 h0 h10 with ⟨z, hz⟩
+  rcases exists_infl_power h2 h1 h21 with ⟨m, hm, hinf⟩ | ⟨m, hm, hinf⟩
+  · exact core_contradiction h1 (iterHom_injective h2 m)
+      (iterHom_not_surjective hp2 hm) hinf hz (fun w => iterHom_fix (h21 w) m)
+  · have hzd : FL.dualHom Θ₁ (FL.gen z) = FL.gen z := by simp [FL.dualHom_apply, hz]
+    have h21d : ∀ w, FL.dualHom Θ₂ (FL.dualHom Θ₁ w) = FL.dualHom Θ₁ w := fun w => by
+      simp [FL.dualHom_apply, h21]
+    exact core_contradiction (FL.dualHom_injective h1)
+      (iterHom_injective (FL.dualHom_injective h2) m)
+      (iterHom_not_surjective (dualHom_not_surjective hp2) hm) hinf hzd
+      (fun w => iterHom_fix (h21d w) m)
 
-end FL3Analysis
+/-! ### Part 6: Universal property transfer and Theorem H -/
 
+/-- Any lattice satisfying `IsFreeOn` on `X : Type u` is isomorphic to `FL X`. -/
+noncomputable def isoFL {X L : Type u} [Lattice L] (genL : X → L)
+    (hfree : OMA.S_arxiv_2611_18541.IsFreeOn genL) :
+    LatticeHom L (FL X) × LatticeHom (FL X) L :=
+  (Classical.choose (hfree (FL X) FL.gen), FL.lift genL)
+
+lemma isoFL_left_inv {X L : Type u} [Lattice L] (genL : X → L)
+    (hfree : OMA.S_arxiv_2611_18541.IsFreeOn genL) (a : L) :
+    (isoFL genL hfree).2 ((isoFL genL hfree).1 a) = a := by
+  have hspec := Classical.choose_spec (hfree (FL X) FL.gen)
+  have hcomp : ∀ x : X, ((isoFL genL hfree).2.comp (isoFL genL hfree).1) (genL x) = genL x := by
+    intro x
+    change FL.lift genL ((Classical.choose (hfree (FL X) FL.gen)) (genL x)) = genL x
+    rw [hspec.1 x]; rfl
+  rcases hfree L genL with ⟨e, _, he_uniq⟩
+  have heq : (isoFL genL hfree).2.comp (isoFL genL hfree).1 = LatticeHom.id L :=
+    (he_uniq _ hcomp).trans (he_uniq (LatticeHom.id L) (fun _ => rfl)).symm
+  exact congrFun (congrArg DFunLike.coe heq) a
+
+lemma isoFL_right_inv {X L : Type u} [Lattice L] (genL : X → L)
+    (hfree : OMA.S_arxiv_2611_18541.IsFreeOn genL) (a : FL X) :
+    (isoFL genL hfree).1 ((isoFL genL hfree).2 a) = a := by
+  have hspec := Classical.choose_spec (hfree (FL X) FL.gen)
+  have heq : (isoFL genL hfree).1.comp (isoFL genL hfree).2 = LatticeHom.id (FL X) := by
+    refine FL.hom_ext (fun x => ?_)
+    change (Classical.choose (hfree (FL X) FL.gen)) (genL x) = FL.gen x
+    exact hspec.1 x
+  exact congrFun (congrArg DFunLike.coe heq) a
+
+/-- Any lattice satisfying `IsFreeOn` on `Fin 3` is isomorphic to `FL (ULift.{u, 0} (Fin 3))`. -/
+noncomputable def isoFL3 {F : Type u} [Lattice F] (three : Fin 3 → F)
+    (hfree : OMA.S_arxiv_2611_18541.IsFreeOn three) :
+    LatticeHom F (FL (ULift.{u, 0} (Fin 3))) × LatticeHom (FL (ULift.{u, 0} (Fin 3))) F :=
+  (Classical.choose (hfree (FL (ULift.{u, 0} (Fin 3))) (fun i => FL.gen (ULift.up i))),
+   FL.lift (fun u => three u.down))
+
+lemma isoFL3_left_inv {F : Type u} [Lattice F] (three : Fin 3 → F)
+    (hfree : OMA.S_arxiv_2611_18541.IsFreeOn three) (a : F) :
+    (isoFL3 three hfree).2 ((isoFL3 three hfree).1 a) = a := by
+  let g : Fin 3 → FL (ULift.{u, 0} (Fin 3)) := fun i => FL.gen (ULift.up i)
+  have hspec := Classical.choose_spec (hfree (FL (ULift.{u, 0} (Fin 3))) g)
+  have hcomp : ∀ i : Fin 3, ((isoFL3 three hfree).2.comp (isoFL3 three hfree).1) (three i) = three i := by
+    intro i
+    change FL.lift (fun u => three u.down) ((Classical.choose (hfree (FL (ULift.{u, 0} (Fin 3))) g)) (three i)) = three i
+    rw [hspec.1 i]; rfl
+  rcases hfree F three with ⟨e, _, he_uniq⟩
+  have heq : (isoFL3 three hfree).2.comp (isoFL3 three hfree).1 = LatticeHom.id F :=
+    (he_uniq _ hcomp).trans (he_uniq (LatticeHom.id F) (fun _ => rfl)).symm
+  exact congrFun (congrArg DFunLike.coe heq) a
+
+lemma isoFL3_right_inv {F : Type u} [Lattice F] (three : Fin 3 → F)
+    (hfree : OMA.S_arxiv_2611_18541.IsFreeOn three) (a : FL (ULift.{u, 0} (Fin 3))) :
+    (isoFL3 three hfree).1 ((isoFL3 three hfree).2 a) = a := by
+  let g : Fin 3 → FL (ULift.{u, 0} (Fin 3)) := fun i => FL.gen (ULift.up i)
+  have hspec := Classical.choose_spec (hfree (FL (ULift.{u, 0} (Fin 3))) g)
+  have heq : (isoFL3 three hfree).1.comp (isoFL3 three hfree).2 = LatticeHom.id (FL (ULift.{u, 0} (Fin 3))) := by
+    refine FL.hom_ext (fun u => ?_)
+    change (Classical.choose (hfree (FL (ULift.{u, 0} (Fin 3))) g)) (three u.down) = FL.gen u
+    exact hspec.1 u.down
+  exact congrFun (congrArg DFunLike.coe heq) a
+
+/-- Theorem H (Dean's problem) inside `FL X` with links isomorphic to `FL (Fin 3)`. -/
+lemma no_chain_in_FL {X : Type u} (chain : ℕ → Sublattice (FL X))
+    (hstrict : StrictMono chain)
+    (hiso : ∀ k, Nonempty (↥(chain k) ≃o FL3)) : False := by
+  classical
+  -- Extract injective LatticeHoms `φ k : FL3 → FL X` with range `chain k`
+  let e : ∀ k, ↥(chain k) ≃o FL3 := fun k => Classical.choice (hiso k)
+  let φ : ℕ → LatticeHom FL3 (FL X) := fun k =>
+    { toFun := fun w => ((e k).symm w : FL X)
+      map_sup' := fun a b => by rw [OrderIso.map_sup]; rfl
+      map_inf' := fun a b => by rw [OrderIso.map_inf]; rfl }
+  have hφ_inj : ∀ k, Function.Injective (φ k) := fun k a b h =>
+    (e k).symm.injective (Subtype.ext h)
+  have hφ_mem : ∀ k w, φ k w ∈ chain k := fun k w => ((e k).symm w).2
+  have hφ_range : ∀ k x, x ∈ chain k → ∃ w, φ k w = x := fun k x hx =>
+    ⟨e k ⟨x, hx⟩, by simp [φ]⟩
+  -- Define transitions `θ j k : FL3 → FL3` for `j ≤ k`
+  let θ : ∀ j k, j ≤ k → LatticeHom FL3 FL3 := fun j k hjk =>
+    { toFun := fun w => e k ⟨φ j w, hstrict.monotone hjk (hφ_mem j w)⟩
+      map_sup' := fun a b => by
+        have h1 : (⟨φ j (a ⊔ b), hstrict.monotone hjk (hφ_mem j (a ⊔ b))⟩ : ↥(chain k)) =
+            ⟨φ j a, hstrict.monotone hjk (hφ_mem j a)⟩ ⊔ ⟨φ j b, hstrict.monotone hjk (hφ_mem j b)⟩ :=
+          Subtype.ext (map_sup (φ j) a b)
+        rw [h1, OrderIso.map_sup]
+      map_inf' := fun a b => by
+        have h1 : (⟨φ j (a ⊓ b), hstrict.monotone hjk (hφ_mem j (a ⊓ b))⟩ : ↥(chain k)) =
+            ⟨φ j a, hstrict.monotone hjk (hφ_mem j a)⟩ ⊓ ⟨φ j b, hstrict.monotone hjk (hφ_mem j b)⟩ :=
+          Subtype.ext (map_inf (φ j) a b)
+        rw [h1, OrderIso.map_inf] }
+  have hcompat : ∀ j k (hjk : j ≤ k) w, φ k (θ j k hjk w) = φ j w := fun j k hjk w => by
+    change (((e k).symm (e k ⟨φ j w, _⟩) : ↥(chain k)) : FL X) = φ j w
+    simp
+  have hθ_inj : ∀ j k (hjk : j ≤ k), Function.Injective (θ j k hjk) := fun j k hjk a b h =>
+    hφ_inj j (by rw [← hcompat j k hjk a, ← hcompat j k hjk b, h])
+  have hcocycle : ∀ i j k (hij : i ≤ j) (hjk : j ≤ k) w,
+      θ j k hjk (θ i j hij w) = θ i k (hij.trans hjk) w := fun i j k hij hjk w =>
+    hφ_inj k (by rw [hcompat j k hjk, hcompat i j hij, hcompat i k (hij.trans hjk)])
+  have hθ_proper : ∀ j k (hjk : j < k), ¬ Function.Surjective (θ j k hjk.le) := by
+    intro j k hjk hsurj
+    have hle : chain k ≤ chain j := by
+      intro x hx
+      rcases hφ_range k x hx with ⟨v, rfl⟩
+      rcases hsurj v with ⟨u, hu⟩
+      rw [← hu, hcompat j k hjk.le u]
+      exact hφ_mem j u
+    exact (hstrict hjk).not_ge hle
+  -- Lemma 6.1: for fixed `j`, `k ↦ θ j k` takes finitely many values
+  have hfin_trans : ∀ j : ℕ,
+      (Set.range (fun k : {k : ℕ // j ≤ k} => θ j k.1 k.2)).Finite := by
+    intro j
+    let B := max (FL.complexity (φ j x0)) (max (FL.complexity (φ j y0)) (FL.complexity (φ j z0)))
+    let E := {w : FL3 | FL.complexity w ≤ B}
+    have hEfin : E.Finite := FL.finite_complexity_le B
+    let key : LatticeHom FL3 FL3 → FL3 × FL3 × FL3 := fun f => (f x0, f y0, f z0)
+    have hkey_inj : Function.Injective key := fun f g h => by
+      refine FL.hom_ext (fun v => ?_)
+      fin_cases v
+      · exact congrArg Prod.fst h
+      · exact congrArg (fun p => p.2.1) h
+      · exact congrArg (fun p => p.2.2) h
+    let FE := hEfin.toFinset
+    have hsub : Set.range (fun k : {k : ℕ // j ≤ k} => key (θ j k.1 k.2)) ⊆
+        ((FE ×ˢ (FE ×ˢ FE) : Finset (FL3 × FL3 × FL3)) : Set (FL3 × FL3 × FL3)) := by
+      rintro _ ⟨⟨k, hjk⟩, rfl⟩
+      have h0 : FL.complexity (θ j k hjk x0) ≤ FL.complexity (φ j x0) := by
+        rw [← hcompat j k hjk x0]; exact FL.complexity_le_map (hφ_inj k) _
+      have h1 : FL.complexity (θ j k hjk y0) ≤ FL.complexity (φ j y0) := by
+        rw [← hcompat j k hjk y0]; exact FL.complexity_le_map (hφ_inj k) _
+      have h2 : FL.complexity (θ j k hjk z0) ≤ FL.complexity (φ j z0) := by
+        rw [← hcompat j k hjk z0]; exact FL.complexity_le_map (hφ_inj k) _
+      simp only [Finset.mem_coe, Finset.mem_product, Set.Finite.mem_toFinset, FE, E, Set.mem_ofPred_eq, key]
+      exact ⟨le_trans h0 (le_max_left _ _),
+             le_trans h1 ((le_max_left _ _).trans (le_max_right _ _)),
+             le_trans h2 ((le_max_right _ _).trans (le_max_right _ _))⟩
+    have hprod : ((FE ×ˢ (FE ×ˢ FE) : Finset (FL3 × FL3 × FL3)) : Set (FL3 × FL3 × FL3)).Finite :=
+      Finset.finite_toSet _
+    have himg : (key '' Set.range (fun k : {k : ℕ // j ≤ k} => θ j k.1 k.2)).Finite := by
+      rw [← Set.range_comp]
+      exact hprod.subset hsub
+    exact Set.Finite.of_finite_image himg hkey_inj.injOn
+  -- Two-step infinite pigeonhole to get `0 < j < k < l` with `θ 0 j = θ 0 l` and `θ j k = θ j l`
+  let F0 := hfin_trans 0
+  let map0 : ℕ → {f // f ∈ Set.range (fun k : {k : ℕ // 0 ≤ k} => θ 0 k.1 k.2)} :=
+    fun k => ⟨θ 0 k (Nat.zero_le k), ⟨⟨k, Nat.zero_le k⟩, rfl⟩⟩
+  have : Finite {f // f ∈ Set.range (fun k : {k : ℕ // 0 ≤ k} => θ 0 k.1 k.2)} := F0.to_subtype
+  obtain ⟨f0, hf0_inf⟩ := Finite.exists_infinite_fiber map0
+  let S0 : Set ℕ := {k : ℕ | θ 0 k (Nat.zero_le k) = f0.1}
+  have hS0_inf : S0.Infinite := by
+    refine (Set.infinite_coe_iff.mp hf0_inf).mono (fun k hk => ?_)
+    exact congrArg Subtype.val hk
+  have hS0_pos : (S0 \ {0}).Infinite := hS0_inf.sdiff (Set.finite_singleton 0)
+  obtain ⟨j, hjS0, hj0⟩ := hS0_pos.nonempty
+  have hj_pos : 0 < j := Nat.pos_of_ne_zero (by simpa using hj0)
+  let S1 : Set ℕ := S0 \ (Finset.range (j + 1) : Set ℕ)
+  have hS1_inf : S1.Infinite := hS0_inf.sdiff (Finset.finite_toSet _)
+  let F1 := hfin_trans j
+  have : Finite {f // f ∈ Set.range (fun k : {k : ℕ // j ≤ k} => θ j k.1 k.2)} := F1.to_subtype
+  let map1 : {k : ℕ // k ∈ S1} → {f // f ∈ Set.range (fun k : {k : ℕ // j ≤ k} => θ j k.1 k.2)} :=
+    fun k =>
+      have hjk : j ≤ k.1 := by
+        have hnot : ¬ k.1 < j + 1 := by simpa using k.2.2
+        omega
+      ⟨θ j k.1 hjk, ⟨⟨k.1, hjk⟩, rfl⟩⟩
+  have : Infinite {k : ℕ // k ∈ S1} := hS1_inf.to_subtype
+  obtain ⟨a, b, hab, heq1⟩ := Finite.exists_ne_map_eq_of_infinite map1
+  have hab_val : a.1 ≠ b.1 := fun h => hab (Subtype.ext h)
+  have hja_lt : j < a.1 := by
+    have hnot : ¬ a.1 < j + 1 := by simpa using a.2.2
+    omega
+  have hjb_lt : j < b.1 := by
+    have hnot : ¬ b.1 < j + 1 := by simpa using b.2.2
+    omega
+  have hkl_exists : ∃ (k l : ℕ) (hjk : j < k) (hkl : k < l),
+      θ 0 j (Nat.zero_le j) = θ 0 l (Nat.zero_le l) ∧
+      θ j k hjk.le = θ j l (hjk.trans hkl).le := by
+    rcases lt_or_gt_of_ne hab_val with hlt | hgt
+    · refine ⟨a.1, b.1, hja_lt, hlt, hjS0.trans b.2.1.symm, congrArg Subtype.val heq1⟩
+    · refine ⟨b.1, a.1, hjb_lt, hgt, hjS0.trans a.2.1.symm, (congrArg Subtype.val heq1).symm⟩
+  rcases hkl_exists with ⟨k, l, hjk, hkl, h0jl, hjkl⟩
+  have hjl : j < l := hjk.trans hkl
+  have h0l : 0 < l := hj_pos.trans hjl
+  let Θ₀ := θ 0 l h0l.le
+  let Θ₁ := θ j l hjl.le
+  let Θ₂ := θ k l hkl.le
+  have h10 : ∀ w, Θ₁ (Θ₀ w) = Θ₀ w := fun w => by
+    change θ j l hjl.le (θ 0 l h0l.le w) = θ 0 l h0l.le w
+    rw [← h0jl, hcocycle 0 j l hj_pos.le hjl.le, h0jl]
+  have h21 : ∀ w, Θ₂ (Θ₁ w) = Θ₁ w := fun w => by
+    change θ k l hkl.le (θ j l hjl.le w) = θ j l hjl.le w
+    rw [← hjkl, hcocycle j k l hjk.le hkl.le, hjkl]
+  exact no_coherent3 (hθ_inj 0 l h0l.le) (hθ_inj j l hjl.le) (hθ_inj k l hkl.le)
+    (hθ_proper j l hjl) (hθ_proper k l hkl) h10 h21
+
+end Free3
+/-- Main theorem matching `OMA.S_arxiv_2611_18541.main`. -/
 lemma main_proof :
     ∀ (X L F : Type u) [Lattice L] [Lattice F] (gen : X → L) (three : Fin 3 → F),
-      IsFreeOn gen → IsFreeOn three →
+      OMA.S_arxiv_2611_18541.IsFreeOn gen → OMA.S_arxiv_2611_18541.IsFreeOn three →
         ¬ ∃ chain : ℕ → Sublattice L,
           StrictMono chain ∧ ∀ k, Nonempty (↥(chain k) ≃o F) := by
-  intro X L F _ _ gen three hgen hthree ⟨chain, hstrict, hiso⟩
-  let eL : L ≃o FL X := orderIsoFLSame hgen
-  let eF : F ≃o FL (Fin 3) := orderIsoFLZero hthree
-  let eL_hom : LatticeHom L (FL X) :=
-    { toFun := eL
-      map_sup' := fun a b => eL.map_sup a b
-      map_inf' := fun a b => eL.map_inf a b }
-  let chain' : ℕ → Sublattice (FL X) := fun k => (chain k).map eL_hom
+  intro X L F _ _ gen three hfreeX hfree3 ⟨chain, hstrict, hiso⟩
+  open Free3 in
+  -- Transfer `L` to `FL X` and `F` to `FL (Fin 3)` via `OrderIso`
+  let toL := (isoFL gen hfreeX).1
+  let ofL := (isoFL gen hfreeX).2
+  let eL : L ≃o FL X :=
+    { toFun := toL
+      invFun := ofL
+      left_inv := isoFL_left_inv gen hfreeX
+      right_inv := isoFL_right_inv gen hfreeX
+      map_rel_iff' := by
+        intro a b
+        constructor
+        · intro h
+          have h1 : ofL (toL a) ≤ ofL (toL b) := OrderHomClass.mono ofL h
+          rwa [isoFL_left_inv gen hfreeX a, isoFL_left_inv gen hfreeX b] at h1
+        · exact fun h => OrderHomClass.mono toL h }
+  let toF0 : LatticeHom F (FL (ULift.{u, 0} (Fin 3))) := (isoFL3 three hfree3).1
+  let ofF0 : LatticeHom (FL (ULift.{u, 0} (Fin 3))) F := (isoFL3 three hfree3).2
+  let down3 : LatticeHom (FL (ULift.{u, 0} (Fin 3))) (FL (Fin 3)) := FL.lift (fun u => FL.gen u.down)
+  let up3 : LatticeHom (FL (Fin 3)) (FL (ULift.{u, 0} (Fin 3))) := FL.lift (fun i => FL.gen (ULift.up i))
+  have hdown_up : ∀ w, down3 (up3 w) = w := by
+    intro w
+    have h : down3.comp up3 = LatticeHom.id (FL (Fin 3)) := FL.hom_ext (fun _ => rfl)
+    exact congrFun (congrArg DFunLike.coe h) w
+  have hup_down : ∀ w, up3 (down3 w) = w := by
+    intro w
+    have h : up3.comp down3 = LatticeHom.id (FL (ULift.{u, 0} (Fin 3))) := FL.hom_ext (fun _ => rfl)
+    exact congrFun (congrArg DFunLike.coe h) w
+  let eF : F ≃o FL (Fin 3) :=
+    { toFun := fun a => down3 (toF0 a)
+      invFun := fun b => ofF0 (up3 b)
+      left_inv := fun a => by dsimp only; rw [hup_down, isoFL3_left_inv three hfree3]
+      right_inv := fun b => by dsimp only; rw [isoFL3_right_inv three hfree3, hdown_up]
+      map_rel_iff' := by
+        intro a b
+        constructor
+        · intro h
+          have h1 := OrderHomClass.mono (ofF0.comp up3) h
+          change ofF0 (up3 (down3 (toF0 a))) ≤ ofF0 (up3 (down3 (toF0 b))) at h1
+          rwa [hup_down, hup_down, isoFL3_left_inv three hfree3, isoFL3_left_inv three hfree3] at h1
+        · exact fun h => OrderHomClass.mono (down3.comp toF0) h }
+  let chain' : ℕ → Sublattice (FL X) := fun k => (chain k).map toL
   have hstrict' : StrictMono chain' := by
     intro i j hij
-    have hlt : chain i < chain j := hstrict hij
-    refine lt_of_le_of_ne ?_ ?_
-    · intro y hy
-      obtain ⟨x, hx, rfl⟩ := hy
-      exact ⟨x, hlt.le hx, rfl⟩
-    · intro heq
-      apply ne_of_lt hlt
-      apply le_antisymm hlt.le
-      intro x hx
-      have hmem : eL x ∈ chain' j := ⟨x, hx, rfl⟩
-      rw [← heq] at hmem
-      obtain ⟨x', hx', hxx'⟩ := hmem
-      exact (eL.injective hxx') ▸ hx'
+    have hle : chain' i ≤ chain' j := by
+      rintro y ⟨x, hx, rfl⟩
+      exact ⟨x, hstrict.monotone hij.le hx, rfl⟩
+    refine lt_of_le_of_ne hle (fun heq => (hstrict hij).not_ge ?_)
+    intro x hx
+    have hmem : toL x ∈ chain' i := heq ▸ ⟨x, hx, rfl⟩
+    rcases hmem with ⟨x', hx', hxx'⟩
+    have : x' = x := eL.injective hxx'
+    exact this ▸ hx'
   have hiso' : ∀ k, Nonempty (↥(chain' k) ≃o FL (Fin 3)) := by
     intro k
-    obtain ⟨ik⟩ := hiso k
-    let subIso : ↥(chain k) ≃o ↥(chain' k) :=
-      { toFun := fun x => ⟨eL x.1, ⟨x.1, x.2, rfl⟩⟩
-        invFun := fun y => ⟨eL.symm y.1, by
-          obtain ⟨x, hx, hxy⟩ := y.2
-          have : eL.symm y.1 = x := by rw [← hxy]; simp [eL_hom]
-          exact this ▸ hx⟩
-        left_inv := fun x => Subtype.ext (by simp)
-        right_inv := fun y => Subtype.ext (by simp)
-        map_rel_iff' := fun {a b} => eL.map_rel_iff }
-    exact ⟨subIso.symm.trans (ik.trans eF)⟩
-  obtain ⟨Θ₀, Θ₁, Θ₂, _, hprop₁, hprop₂, h₁₀, h₂₁⟩ := exists_coherent_triple chain' hstrict' hiso'
-  exact no_coherent_triple Θ₀ Θ₁ Θ₂ hprop₁ hprop₂ h₁₀ h₂₁
+    rcases hiso k with ⟨ek⟩
+    have hof : ∀ y : ↥(chain' k), ofL y.1 ∈ chain k := fun y => by
+      rcases y.2 with ⟨x, hx, hxy⟩
+      rw [← hxy, isoFL_left_inv gen hfreeX]; exact hx
+    let eSub : ↥(chain' k) ≃o ↥(chain k) :=
+      { toFun := fun y => ⟨ofL y.1, hof y⟩
+        invFun := fun x => ⟨toL x.1, ⟨x.1, x.2, rfl⟩⟩
+        left_inv := fun y => Subtype.ext (isoFL_right_inv gen hfreeX y.1)
+        right_inv := fun x => Subtype.ext (isoFL_left_inv gen hfreeX x.1)
+        map_rel_iff' := fun {a b} => by
+          change ofL a.1 ≤ ofL b.1 ↔ a.1 ≤ b.1
+          exact ⟨fun h => by
+            have := OrderHomClass.mono toL h
+            rwa [isoFL_right_inv gen hfreeX, isoFL_right_inv gen hfreeX] at this,
+            fun h => OrderHomClass.mono ofL h⟩ }
+    exact ⟨eSub.trans (ek.trans eF)⟩
+  exact Free3.no_chain_in_FL chain' hstrict' hiso'
 
-end Arxiv261118541
+end OMA.DeansProblem
 
+/-- Main theorem proving `OMA.S_arxiv_2611_18541.main`. -/
 theorem OMA.solution : type_of% @OMA.S_arxiv_2611_18541.main :=
-  Arxiv261118541.main_proof
+  OMA.DeansProblem.main_proof
