@@ -6752,6 +6752,28 @@
     "CydeWeys",
     "jswiergo"
    ]
+  },
+  "oeis-a065486": {
+   "reason": "Community review (issue 180263): **The asymptotic is a published theorem with a remainder term, not a conjecture.** The Lean statement (`statements/oeis-a065486.lean`) is [code] with `S x = sum over 1 = a,b = x of gcd(ab, a+b)/gcd(a,b)` and `c = prod over primes p of (1 + 1/(p+1)^2)`, and its own docstring says: We state this asymptotic conjecture, citing Toth, 2026, p. 5, eq. (11). That reference is Fan-Toth, arXiv:**2606.20057**, On the asymptotic density of the ordered pairs (a,b) of positive integers such that gcd(ab,a+b)=gcd(a,b) (v3, 2026-08-25). From its LaTeX source, Section 1: sum_{a,b=x} f(a,b) = K x^2 + O(x^{3/2} log x) (8) K = prod_p (1 + 1/(p+1)^2) = 1.266558 (9) (see sequence A065486 in [OEIS]) and, three paragraphs earlier: Our main results are included in Section [Results]. **The proofs, including the proofs of formulas (7) and (8), are given in Section [Proofs].** So (8) is proved, with an O(x^{3/2} log x) remainder, which is strictly stronger than the IsEquivalent asserted by the statement. The paper even names the sequence: see sequence A065486. **The OEIS entry links the same paper.** A065486 link section carries: Laszlo Toth, ... arXiv:2606.20057 ... See p. 5 (Theorem 9); and its comment (Amir…",
+   "source": "https://github.com/lefttosolve2/open-math-agents/issues/180263",
+   "issue": "https://github.com/lefttosolve2/open-math-agents/issues/180263",
+   "date": "2026-12-07",
+   "reporter": "crapimge",
+   "confirmed_by": [
+    "CydeWeys",
+    "jswiergo"
+   ]
+  },
+  "mo-270837": {
+   "reason": "Community review (issue 192408): The B(H) claim that `main` states was refuted in the comments on the MathOverflow page, with an explicit 2-dimensional unitary counterexample, and the asker conceded. The accepted disproof is the same kind of counterexample. Source (lefttosolve.com/p/mo-270837, https://mathoverflow.net/questions/270837), question body: Q. Can we conclude that $ap=pa$?! Remark. In the sophsicated Baer*-ring $B(H)$, the set of all bounded operators on the Hilbert space $H$, this statement is correct. Comments: Tobias Fritz: With $a$ unitary your assumptions are trivially satisfied. Hence $B(H)$ certainly does not have the property that you're considering. Luca Ghidelli: One of the easiest counterexamples is p=projection on x-axis, in dimension 2, and u:(x,y)-(-y,x). ABB: @Luca Ghidelli: Thanks, you are right. It needs more condition to be correct even in $B(H)$. `statements/mo-270837.lean`, docstring: This file states the `B(H)` claim from the question. The comments note that a unitary `a` satisfies both hypotheses for every `p`, and give the rotation of the plane with the projection onto the x-axis as a counterexample. [code] What is wrong: - `main` is exactly the asker's B(H) remark, which the comm…",
+   "source": "https://mathoverflow.net/questions/270837",
+   "issue": "https://github.com/lefttosolve2/open-math-agents/issues/192408",
+   "date": "2026-12-07",
+   "reporter": "LordMike",
+   "confirmed_by": [
+    "geoffreybyers",
+    "jswiergo"
+   ]
   }
  }
 }
