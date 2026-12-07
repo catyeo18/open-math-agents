@@ -5,6 +5,7 @@
 # pull requests and batches; files received too recently wait; a landing whose report was lost is recognised; a refused
 # push sends the files back; the credit sweep. Run: bash tests/test_site_batch.sh
 set -uo pipefail
+unset CHECK_MEM_ALONE CHECK_MEM
 here=$(cd "$(dirname "$0")/.." && pwd)
 fx=$(mktemp -d)
 PORT=$((20000 + RANDOM % 20000))
@@ -1462,7 +1463,12 @@ claim <<'EOF'
 150 statements/n5.lean bob n5
 EOF
 slow 144 1
-CHECK="$fx/check-timeout.sh" run || fail "second try, last: $(tail -5 "$fx/err")"
+printf '#!/usr/bin/env bash\nf=$(git -C "$WS" diff --name-only "$4^" "$4")\necho "$f mem=${CHECK_MEM-unset}" >> %q\nexec bash %q "$@"\n' \
+  "$fx/mem.log" "$fx/check-timeout.sh" > "$fx/check-mem.sh"; rm -f "$fx/mem.log"
+CHECK="$fx/check-mem.sh" CHECK_MEM=6G run || fail "second try, last: $(tail -5 "$fx/err")"
+# (checked alone: CHECK_MEM_ALONE, 13G by default; the files that share the runner: CHECK_MEM)
+[[ $(grep '^proofs/old.lean ' "$fx/mem.log") == "proofs/old.lean mem=13G" ]] && ! grep -v '^proofs/old.lean ' "$fx/mem.log" | grep -qv ' mem=6G$' ||
+  fail "second try, last: memory caps: $(cat "$fx/mem.log")"
 [[ $(reported 144) == "rejected timeout: checked alone, in a later batch than an earlier check that ran over its time limit, it ran over its time limit again"* ]] || fail "second try, last: $(reported 144)"
 ! jq -e 'select(.seq == 144 and .slow)' "$MOCK_SITE/reports.log" > /dev/null || fail "second try, last: deferred again"
 (( $(checks proofs/old.lean) == 1 )) || fail "second try, last: $(checks proofs/old.lean) checks (want 1)"
@@ -1551,8 +1557,12 @@ for mode in old off; do
   setup; rm -f "$fx/calls"
   echo "153 statements/sp.lean alice slowpoke-statement" | claim
   st=1; if [[ $mode == off ]]; then slow 0 0; st=0; fi
-  CHECK="$fx/check-timeout.sh" SITE_SECOND_TRY=$st run || fail "second try ($mode): $(tail -5 "$fx/err")"
+  printf '#!/usr/bin/env bash\nf=$(git -C "$WS" diff --name-only "$4^" "$4")\necho "$f mem=${CHECK_MEM-unset}" >> %q\nexec bash %q "$@"\n' \
+    "$fx/mem.log" "$fx/check-timeout.sh" > "$fx/check-mem.sh"; rm -f "$fx/mem.log"
+  CHECK="$fx/check-mem.sh" CHECK_MEM=6G SITE_SECOND_TRY=$st run || fail "second try ($mode): $(tail -5 "$fx/err")"
   [[ $(reported 153) == "rejected timeout: over 30 minutes" ]] || fail "second try ($mode): $(reported 153)"
+  # (first with the files that share the runner: CHECK_MEM; again, alone: CHECK_MEM_ALONE, 13G by default)
+  [[ $(tr '\n' ' ' < "$fx/mem.log") == "statements/sp.lean mem=6G statements/sp.lean mem=13G " ]] || fail "second try ($mode): memory caps: $(cat "$fx/mem.log")"
   (( $(checks statements/sp.lean) == 2 )) && grep -q "again, alone" "$fx/err" || fail "second try ($mode): not checked again alone"
 done
 # a bare "no verdict (exit 124)": a runner failure, not the file's: back to the queue without spending an attempt
@@ -1610,6 +1620,13 @@ echo "173 statements/pn.lean alice stalled" | claim; slow 173 0
 jq 'map(del(.runnerFaults))' "$MOCK_SITE/claim.json" > "$fx/cj" && mv "$fx/cj" "$MOCK_SITE/claim.json"
 CHECK="$fx/check-124.sh" run || fail "no runnerFaults: $(tail -5 "$fx/err")"
 [[ $(reported 173) == "fault checker produced no verdict (exit 124)" ]] && ! jq -e 'select(.seq == 173 and .runnerFault)' "$MOCK_SITE/reports.log" > /dev/null || fail "no runnerFaults: $(reported 173)"
+
+# (round 13, Antigravity 3) SITE_BATCH_MAX=0 claims nothing (the site would read n 0 as its default, 100): no claim
+# sent, exit 0, the queue untouched.
+setup; echo "175 statements/n0.lean alice n0" | claim
+SITE_BATCH_MAX=0 run || fail "batch max 0: exit $RC: $(tail -3 "$fx/err")"
+grep -q "SITE_BATCH_MAX=0: nothing claimed" "$fx/err" && ! jq -e 'select(.action == "claim")' "$MOCK_SITE/requests.log" > /dev/null &&
+  [[ -e $MOCK_SITE/claim.json && -z $(reported 175) ]] || fail "batch max 0: a claim sent, or not logged: $(tail -3 "$fx/err")"
 
 echo
 if (( FAILS == 0 )); then echo "site batch: all checks passed"; else echo "site batch: $FAILS FAILED"; exit 1; fi

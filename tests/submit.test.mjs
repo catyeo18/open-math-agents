@@ -14,7 +14,8 @@ import {
   kvSeqMark, SEQ_MARK_KEY, earliestCacheKey, EARLIEST_TTL,
 } from "../lib/submitcore.ts";
 import { isShorter, normLen } from "../lib/mainindex.ts";
-import { D1SubmitStore, SECOND_TRY_NOTE, KEEP_HOURS, KEEP_LONE_HOURS, KEEP_MAX, KEEP_MAX_HOURS, MAX_ATTEMPTS, LAPSES_ALONE, LAPSES_ALONE_MAX } from "../lib/submitstore.ts";
+import { D1SubmitStore, SECOND_TRY_NOTE, KEEP_HOURS, KEEP_LONE_HOURS, KEEP_MAX, KEEP_MAX_HOURS, MAX_ATTEMPTS, LAPSES_ALONE, LAPSES_ALONE_MAX,
+  WASTE_MIN_DECIDED, WASTE_PENALTY_HOURS, WASTE_WINDOW_DAYS, isWaste } from "../lib/submitstore.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "oma-submit-"));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -1294,6 +1295,686 @@ test("the queue: a receipt never claimed is never ended by the keep timers, howe
   assert.equal(st(qe), "queued");
 });
 
+// k one-file submissions of a handle, received at `at`, queued: copies of a real one (its blob, its signature), each at
+// its own path, straight into the tables (the door's hourly limit would take days to send that many)
+async function bulk(db, s, handle, k, at, tag) {
+  const t = await acceptSubmission(s, lookup, await body(handle, { [`statements/${tag}0.lean`]: `${tag} 0` }, OTHER.key), new Date(), { live: true });
+  assert.ok(t.ok, JSON.stringify(t));
+  const r0 = db.prepare("SELECT * FROM sub_receipts WHERE seq = ?").get(t.receipts[0].seq), s0 = db.prepare("SELECT * FROM sub_submissions WHERE id = ?").get(r0.submission);
+  db.exec(`UPDATE sub_receipts SET received_at = '${at}' WHERE seq = ${r0.seq}`);
+  db.exec(`UPDATE sub_submissions SET received_at = '${at}' WHERE id = '${s0.id}'`);
+  const seqs = [r0.seq];
+  for (let j = 1; j < k; j++) {
+    const id = `${s0.id}-${j}`, seq = Number(db.prepare("SELECT MAX(seq) AS m FROM sub_receipts").get().m) + 1;
+    db.prepare("INSERT INTO sub_submissions SELECT ?, handle, ?, agent, model, manifest, signature, key_type, files, accepted, state, rejected FROM sub_submissions WHERE id = ?").run(id, at, s0.id);
+    db.prepare("INSERT INTO sub_receipts SELECT ?, ?, handle, ?, git_blob, sha256, ?, sig_digest, prev_hash, entry_hash FROM sub_receipts WHERE seq = ?").run(seq, at, `statements/${tag}${j}.lean`, id, r0.seq);
+    db.prepare("INSERT INTO sub_queue (seq, submission, state, updated_at) VALUES (?, ?, 'queued', ?)").run(seq, id, at);
+    seqs.push(seq);
+  }
+  return seqs;
+}
+
+test("the queue: fair share, one handle's bulk dump (over the 200 oldest) does not take whole claims", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const db = new sqlite.DatabaseSync(":memory:");
+  const s = new D1SubmitStore(d1(db));
+  const t0 = new Date(), H = (h) => new Date(t0.getTime() + h * 3600_000).toISOString();
+  for (const h of ["bulky", "carol", "dave"]) keysOf[h] = OTHER.pub;
+  const bk = await bulk(db, s, "bulky", 260, H(-5), "bk");
+  const c = await bulk(db, s, "carol", 1, H(-1), "ca"), d = await bulk(db, s, "dave", 3, H(-1), "dv");
+  const got = await s.claim(20, 8e6, "claimfair01", 3600, t0, FAR);
+  const by = (h) => got.filter((f) => f.handle === h).length;
+  assert.equal(by("carol"), 1, JSON.stringify(got.map((f) => f.handle)));
+  assert.equal(by("dave"), 3);
+  // the rest of the claim is the bulk handle's (nobody else waits: no claim goes short)
+  assert.equal(got.length, 20);
+  // in turns, oldest first within a turn: bulky's oldest goes first (it has waited longest), then carol's and dave's
+  assert.equal(got[0].seq, bk[0]);
+  // alone in the queue, the bulk handle takes whole claims again (nobody waits)
+  await s.report("claimfair01", got.map((f) => ({ seq: f.seq, outcome: "landed", sha: "e".repeat(40) })), t0);
+  const next = await s.claim(20, 8e6, "claimfair02", 3600, t0, FAR);
+  assert.equal(next.length, 20);
+  assert.ok(next.every((f) => f.handle === "bulky"));
+  assert.ok(c.concat(d).every((q) => db.prepare("SELECT state FROM sub_queue WHERE seq = ?").get(q).state === "landed"));
+  // two bulk handles: an equal split, so the claim still fills (CLAIM_SHARE alone would leave half of it empty)
+  keysOf.other2 = OTHER.pub;
+  await bulk(db, s, "other2", 40, H(-4), "o2");
+  await s.report("claimfair02", next.map((f) => ({ seq: f.seq, outcome: "landed", sha: "e".repeat(40) })), t0);
+  const two = await s.claim(40, 8e6, "claimfair03", 3600, t0, FAR);
+  assert.equal(two.length, 40);
+  assert.deepEqual([two.filter((f) => f.handle === "bulky").length, two.filter((f) => f.handle === "other2").length], [20, 20]);
+});
+
+test("the queue: waste rate, a handle whose Lean/lint errors are over 90% of 50 decided files in 7 days goes to the back for 72 hours", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const db = new sqlite.DatabaseSync(":memory:");
+  const s = new D1SubmitStore(d1(db));
+  const t0 = new Date(), H = (h) => new Date(t0.getTime() + h * 3600_000);
+  for (const h of ["mallory", "erin"]) keysOf[h] = OTHER.pub;
+  // which rejections are the submitter's waste
+  for (const r of ["does not compile", "compiler reported errors", "uses forbidden axioms: sorryAx",
+    "lint: forbidden: 'native_decide'", "lint: no double-quote characters (string literals) allowed; x has no Lean statement yet: send statements/x.lean first (it must be reviewed and merged)",
+    // the file's text cannot fake an exempt error: an attribute quoting one is still two errors
+    "lint: attribute @[x; must contain exactly one `theorem OMA.solution : P := ...`] not allowed (only @[simp], @[local simp])",
+    "lint: must contain exactly one `theorem OMA.solution : P := ...` or `theorem OMA.disproof : ¬ (P) := ...`, and no other mention of them; forbidden: 'sorry'",
+    // a missing or duplicate theorem gives the same message as a changed statement: counted
+    "lint: must contain exactly one `theorem OMA.solution : P := ...` or `theorem OMA.disproof : ¬ (P) := ...`, and no other mention of them"])
+    assert.ok(isWaste(r), r);
+  for (const r of ["timeout: over 30 minutes", "does not compile (exit 137)", "no axiom report for OMA.solution", "", "already proved: proofs/x.lean is on main. A new proof ...",
+    "not a submission path", "lint: x has no Lean statement yet: send statements/x.lean first (it must be reviewed and merged)",
+    "lint: a step needs its reduction merged first: wait for reductions/x.R1.lean on main before filing proofs/x.R1.H1.lean; forbidden: 'sorry'",
+    "lint: unknown problem or step id x.R9",
+    // cut off at the batch job's 300 characters
+    `lint: ${"x".repeat(200)} has no Lean statement yet: send statements/${"x".repeat(80)}`,
+    "filed early: received before its prerequisite statements/x.lean was on main; send it again now that it is",
+    "already on main", "already on main: proofs/x.lean (someone else's was merged first); take another problem",
+    `the checks failed ${MAX_ATTEMPTS} times: checker produced no verdict (exit 137)`, "x (kept since 2026-12-01T00:00:00Z, not landed within 96 hours: rejected, so it holds no place; send it again)"])
+    assert.ok(!isWaste(r), r);
+  // mallory: 60 files; 4 land, 6 are "already on main" (races: not counted), 50 fail lint: 46 wasted of 50 decided (92%)
+  const m = await bulk(db, s, "mallory", 60, H(-10).toISOString(), "ml");
+  const got = await s.claim(100, 8e6, "claimwaste1", 3600, H(-9), FAR);
+  assert.equal(got.length, 60);
+  const verdict = (q, i) => i < 4 ? { seq: q, outcome: "landed", sha: "e".repeat(40) } : i < 10 ? { seq: q, outcome: "rejected", reason: "already on main" }
+    : { seq: q, outcome: "rejected", reason: "compiler reported errors" };
+  // the first 49 decisions: no penalty yet (under WASTE_MIN_DECIDED decided)
+  await s.report("claimwaste1", m.slice(0, 52).map(verdict), H(-9));
+  let w = await s.waste("Mallory", H(-9));
+  assert.deepEqual([w.decided, w.wasted, w.deprioritized], [46, 42, false]);
+  // a retried report (even at the same instant), or a file twice in one report, counts nothing twice
+  await s.report("claimwaste1", m.slice(0, 52).map(verdict), H(-9));
+  await s.report("claimwaste1", [verdict(m[20], 20), verdict(m[20], 20)], H(-9));
+  assert.equal((await s.waste("mallory", H(-9))).decided, 46);
+  await s.report("claimwaste1", m.slice(52).map((q, i) => verdict(q, 52 + i)), H(-9));
+  w = await s.waste("mallory", H(-9));
+  assert.equal(w.deprioritized, true);
+  assert.equal(w.until, H(-9 + WASTE_PENALTY_HOURS).toISOString());
+  // (penalized at its 50th decided file, 46 wasted; the next window counts only the hours after the penalty's: the 4
+  // decided after it in the same hour are not counted, so a renewal needs WASTE_MIN_DECIDED new decisions)
+  assert.deepEqual(w.penalty, { rate: 46 / WASTE_MIN_DECIDED, decided: 50, wasted: 46 });
+  assert.deepEqual([w.decided, w.wasted], [0, 0], JSON.stringify(w));
+  // the handle sees it on its submissions
+  assert.equal((await s.submission(db.prepare("SELECT submission FROM sub_receipts WHERE seq = ?").get(m[0]).submission)).waste.deprioritized, true);
+  // mallory's next files (older) wait behind erin's (newer), even as the oldest fresh submission that has waited long
+  const m2 = await bulk(db, s, "mallory", 3, H(-8).toISOString(), "mm");
+  const e = await bulk(db, s, "erin", 2, H(-1).toISOString(), "er");
+  const c1 = await s.claim(2, 8e6, "claimwaste2", 3600, t0, FAR);
+  assert.deepEqual(c1.map((f) => f.seq), e);
+  // with nobody else waiting, a penalized handle is still served (back of the queue, not banned)
+  const c2 = await s.claim(10, 8e6, "claimwaste3", 3600, t0, FAR);
+  assert.deepEqual(c2.map((f) => f.seq), m2);
+  await s.report("claimwaste3", c2.map((f) => ({ seq: f.seq, outcome: "defer", retryAt: t0.toISOString(), reason: "later" })), t0);
+  // after WASTE_PENALTY_HOURS, mallory's oldest files go first again
+  const e2 = await bulk(db, s, "erin", 1, H(-1).toISOString(), "e2");
+  const after = H(-9 + WASTE_PENALTY_HOURS + 1);
+  assert.equal((await s.waste("mallory", after)).deprioritized, false);
+  const c3 = await s.claim(1, 8e6, "claimwaste4", 3600, after, FAR);
+  assert.deepEqual(c3.map((f) => f.seq), [m2[0]]);
+  // a window older than WASTE_WINDOW_DAYS starts afresh
+  await s.report("claimwaste4", [{ seq: m2[0], outcome: "rejected", reason: "does not compile" }], after);
+  const late = new Date(after.getTime() + (WASTE_WINDOW_DAYS + 1) * 86400_000);
+  const c4 = await s.claim(10, 8e6, "claimwaste5", 3600, late, FAR);
+  await s.report("claimwaste5", c4.filter((f) => f.handle === "mallory").map((f) => ({ seq: f.seq, outcome: "rejected", reason: "does not compile" })), late);
+  w = await s.waste("mallory", late);
+  assert.deepEqual([w.decided, w.wasted], [2, 2], "a rolling window: decisions older than WASTE_WINDOW_DAYS no longer count");
+  assert.ok(e2.length === 1);
+});
+
+test("the queue: waste rate, a landing never starts a penalty; with only penalized handles waiting, the refused share holds", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const db = new sqlite.DatabaseSync(":memory:");
+  const s = new D1SubmitStore(d1(db));
+  const t0 = new Date(), H = (h) => new Date(t0.getTime() + h * 3600_000);
+  for (const h of ["zed", "pa", "pb"]) keysOf[h] = OTHER.pub;
+  const z = await bulk(db, s, "zed", 51, H(-3).toISOString(), "zd");
+  await s.claim(100, 8e6, "claimzed1", 3600, H(-2), FAR);
+  await s.report("claimzed1", z.slice(0, 49).map((q) => ({ seq: q, outcome: "rejected", reason: "does not compile" })), H(-2));
+  await s.report("claimzed1", [{ seq: z[49], outcome: "landed", sha: "e".repeat(40) }], H(-2));
+  assert.equal((await s.waste("zed", H(-2))).deprioritized, false, "the 50th decision is a landing: no penalty");
+  await s.report("claimzed1", [{ seq: z[50], outcome: "rejected", reason: "does not compile" }], H(-2));
+  assert.equal((await s.waste("zed", H(-2))).deprioritized, true);
+  // renewed while it holds (50 more wasted, in a later hour): the pause's start (paused_since) stays the run's first
+  const z2 = await bulk(db, s, "zed", 50, H(-3).toISOString(), "zz");
+  await s.claim(100, 8e6, "claimzed2", 3600, H(-1), FAR);
+  await s.report("claimzed2", z2.map((q) => ({ seq: q, outcome: "rejected", reason: "does not compile" })), H(-1));
+  const zw = db.prepare("SELECT penalized_at, until FROM sub_waste WHERE handle = 'zed'").get();
+  assert.deepEqual([zw.penalized_at, zw.until], [H(-1).toISOString(), H(-1 + WASTE_PENALTY_HOURS).toISOString()]);
+  assert.deepEqual(db.prepare("SELECT since, until FROM sub_waste_runs WHERE handle = 'zed'").all().map((x) => [x.since, x.until]),
+    [[H(-2).toISOString(), H(-1 + WASTE_PENALTY_HOURS).toISOString()]], "one run, extended");
+  // pa (clean files) and pb (refused files: kept lately), both penalized, nobody else waiting: pb takes at most the
+  // refused share (CLAIM_SHARE) while pa's clean files wait
+  const pa = await bulk(db, s, "pa", 100, H(-1).toISOString(), "pa"), pb = await bulk(db, s, "pb", 100, H(-1).toISOString(), "pb");
+  for (const q of pb) db.prepare("INSERT INTO sub_keeps (seq, n, since, last_at, kept, first_at) VALUES (?, 0, ?, ?, 1, ?)").run(q, t0.toISOString(), t0.toISOString(), t0.toISOString());
+  for (const h of ["pa", "pb"]) db.prepare("INSERT INTO sub_waste (handle, until, rate, decided, wasted, penalized_at) VALUES (?, ?, 1, 50, 50, ?)").run(h, H(72).toISOString(), t0.toISOString());
+  const got = await s.claim(100, 8e6, "claimpen1", 3600, t0, FAR);
+  const b = got.filter((f) => f.handle === "pb").length;
+  assert.ok(b <= 25, `pb took ${b}`);
+  assert.ok(got.filter((f) => f.handle === "pa").length >= 50);
+  assert.ok(pa.length === 100);
+});
+
+test("the queue: the keep backstop's clock stops while a handle is deprioritized (Guillaume's review of #202397)", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const db = new sqlite.DatabaseSync(":memory:");
+  const s = new D1SubmitStore(d1(db));
+  const t0 = new Date(), H = (h) => new Date(t0.getTime() + h * 3600_000);
+  keysOf.kp = OTHER.pub;
+  const before = H(-101).toISOString();   // the claims' cut-off: they never take kp's receipts, only run the backstop
+  const kept = async (tag, firstKeep) => {
+    const [q] = await bulk(db, s, "kp", 1, H(-100).toISOString(), tag);
+    db.prepare("INSERT INTO sub_keeps (seq, n, since, last_at, kept, first_at) VALUES (?, 0, ?, ?, 1, ?)").run(q, H(firstKeep).toISOString(), H(firstKeep).toISOString(), H(firstKeep).toISOString());
+    return () => db.prepare("SELECT state FROM sub_queue WHERE seq = ?").get(q).state;
+  };
+  const run = (since, until) => db.prepare("INSERT INTO sub_waste_runs (handle, since, until) VALUES ('kp', ?, ?)").run(H(since).toISOString(), H(until).toISOString());
+  const at = async (h, checks) => {
+    await s.claim(10, 8e6, `claimkp${h}`, 3600, H(h), before);
+    for (const [st, want, what] of checks) assert.equal(st(), want, `${what} at +${h} h`);
+  };
+  // a: first keep at -90 (backstop +6), one run 0..72: paused 72 h, ends at +78
+  // b: first keep at +30 (backstop +126), runs 0..72 and 100..172 (a second run after a gap): paused 42 + 72, ends at +240
+  // c: first keep at +180, after both runs: no pause, ends at +276
+  const a = await kept("ka", -90), b = await kept("kb", 30), c = await kept("kc", 180);
+  run(0, 72); run(100, 172);
+  await at(7, [[a, "queued", "a"]]);
+  await at(77, [[a, "queued", "a"]]);
+  await at(79, [[a, "rejected", "a"], [b, "queued", "b"]]);
+  await at(239, [[b, "queued", "b"], [c, "queued", "c"]]);
+  await at(241, [[b, "rejected", "b"], [c, "queued", "c"]]);
+  await at(277, [[c, "rejected", "c"]]);
+  assert.equal(KEEP_MAX_HOURS, 96);
+});
+
+test("the queue: a penalized handle's overdue starved submission is in the claim window however many others wait (Metavert's review of #202397, P1)", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const db = new sqlite.DatabaseSync(":memory:");
+  const s = new D1SubmitStore(d1(db));
+  const t0 = new Date(), H = (h) => new Date(t0.getTime() + h * 3600_000).toISOString();
+  for (const h of ["p1a", "p1b", "pz"]) keysOf[h] = OTHER.pub;
+  await bulk(db, s, "p1a", 110, H(-5), "pa");
+  await bulk(db, s, "p1b", 110, H(-5), "pb");
+  const [z] = await bulk(db, s, "pz", 1, H(-60), "pz");
+  // (refused lately too: its latest keep 3 h ago, so it sorts with the refused, after 220 clean ones)
+  db.prepare("INSERT INTO sub_keeps (seq, n, since, last_at, kept, first_at) VALUES (?, 1, ?, ?, 1, ?)").run(z, H(-50), H(-3), H(-50));
+  db.prepare("INSERT INTO sub_waste (handle, until, rate, decided, wasted, penalized_at) VALUES ('pz', ?, 1, 50, 50, ?)").run(H(40), H(-32));
+  const got = await s.claim(10, 8e6, "claimp1", 3600, t0, FAR);
+  // the guard takes it (220 others wait, over the 200 window: before, it was sorted out of the window)
+  assert.ok(got.some((f) => f.seq === z), JSON.stringify(got.map((f) => f.handle)));
+  // not overdue yet (first keep 30 h ago): it waits at the back
+  const [y] = await bulk(db, s, "pz", 1, H(-60), "py");
+  db.prepare("INSERT INTO sub_keeps (seq, n, since, last_at, kept, first_at) VALUES (?, 1, ?, ?, 1, ?)").run(y, H(-30), H(-30), H(-30));
+  const next = await s.claim(10, 8e6, "claimp2", 3600, new Date(H(2)), FAR);
+  assert.ok(next.every((f) => f.handle !== "pz"));
+});
+
+test("the queue: in turns, a submission over the claim's bytes is passed over, not the end of the claim (Metavert's review of #202397, P2)", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const db = new sqlite.DatabaseSync(":memory:");
+  const s = new D1SubmitStore(d1(db));
+  const t0 = new Date(), H = (h) => new Date(t0.getTime() + h * 3600_000).toISOString();
+  for (const h of ["p2a", "p2b", "p2c"]) keysOf[h] = OTHER.pub;
+  const a = await bulk(db, s, "p2a", 12, H(-9), "qa");
+  const [big] = await bulk(db, s, "p2b", 1, H(-8), "qb");
+  db.prepare("UPDATE sub_blobs SET size = 5000000 WHERE sha256 = (SELECT sha256 FROM sub_receipts WHERE seq = ?)").run(big);
+  const c = await bulk(db, s, "p2c", 48, H(-7), "qc");
+  const got = await s.claim(60, 1e6, "claimp2a", 3600, t0, FAR);
+  const by = (h) => got.filter((f) => f.handle === h).length;
+  // the big one does not fit: the 48 small ones after it are still taken
+  assert.deepEqual([by("p2a"), by("p2b"), by("p2c")], [a.length, 0, c.length]);
+});
+
+test("the queue: overdue starved submissions of a penalized handle never take its place at the back (round 9 of #202397)", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const db = new sqlite.DatabaseSync(":memory:");
+  const s = new D1SubmitStore(d1(db));
+  const t0 = new Date(), H = (h) => new Date(t0.getTime() + h * 3600_000).toISOString();
+  for (const h of ["r9p", "r9n"]) keysOf[h] = OTHER.pub;
+  const pz = await bulk(db, s, "r9p", 200, H(-60), "rp");
+  for (const q of pz) db.prepare("INSERT INTO sub_keeps (seq, n, since, last_at, kept, first_at) VALUES (?, 1, ?, ?, 1, ?)").run(q, H(-50), H(-30), H(-50));
+  db.prepare("INSERT INTO sub_waste (handle, until, rate, decided, wasted, penalized_at) VALUES ('r9p', ?, 1, 50, 50, ?)").run(H(40), H(-32));
+  const [nq] = await bulk(db, s, "r9n", 1, H(-5), "rn");
+  db.prepare("INSERT INTO sub_keeps (seq, n, since, last_at, kept, first_at) VALUES (?, 1, ?, ?, 1, ?)").run(nq, H(-3), H(-3), H(-3));
+  db.prepare("INSERT OR REPLACE INTO sub_meta (k, v) VALUES ('starved_at', ?)").run(t0.toISOString());   // the guard's slot spent
+  // the other handle's refused submission is in the window and taken (before: 200 overdue penalized rows sorted ahead
+  // of it filled the window, so nobody else seemed to wait and the penalized handle took whole claims); once nobody
+  // else waits, the penalized handle is served as usual
+  const got = await s.claim(20, 8e6, "claimr9a", 3600, t0, FAR);
+  assert.ok(got.some((f) => f.seq === nq), JSON.stringify(got.map((f) => f.handle)));
+});
+
+test("the queue: the shares count only what can still be taken: a lone or over-the-refused-share submission leaves no claim short (round 9 of #202397)", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const db = new sqlite.DatabaseSync(":memory:");
+  const s = new D1SubmitStore(d1(db));
+  const t0 = new Date(), H = (h) => new Date(t0.getTime() + h * 3600_000).toISOString();
+  for (const h of ["r9a", "r9b", "r9c", "r9d", "r9e"]) keysOf[h] = OTHER.pub;
+  // a clean handle and a refused one (kept 3 h ago): the refused share stops the refused at 25, the clean one fills the rest
+  const pa = await bulk(db, s, "r9a", 100, H(-9), "ra");
+  const pb = await bulk(db, s, "r9b", 100, H(-9), "rb");
+  for (const q of pb) db.prepare("INSERT INTO sub_keeps (seq, n, since, last_at, kept, first_at) VALUES (?, 1, ?, ?, 1, ?)").run(q, H(-3), H(-3), H(-3));
+  db.prepare("INSERT OR REPLACE INTO sub_meta (k, v) VALUES ('starved_at', ?)").run(t0.toISOString());   // no guard turn
+  const got = await s.claim(100, 8e6, "claimr9b", 3600, t0, FAR);
+  assert.deepEqual([got.filter((f) => f.handle === "r9a").length, got.filter((f) => f.handle === "r9b").length], [75, 25]);
+  await s.report("claimr9b", got.map((f) => ({ seq: f.seq, outcome: "landed", sha: "e".repeat(40) })), t0);
+  db.exec("DELETE FROM sub_queue WHERE state = 'queued'");
+  // a submission claimed alone (lapsed LAPSES_ALONE times), not first: passed over, and its handle holds no share
+  const c = await bulk(db, s, "r9c", 12, H(-8), "rc");
+  const [d] = await bulk(db, s, "r9d", 1, H(-7), "rd");
+  db.prepare("INSERT INTO sub_lapses (seq, n, last_at) VALUES (?, ?, ?)").run(d, LAPSES_ALONE, H(-6));
+  const e = await bulk(db, s, "r9e", 48, H(-6), "re");
+  const two = await s.claim(60, 8e6, "claimr9c", 3600, t0, FAR);
+  const by = (h) => two.filter((f) => f.handle === h).length;
+  assert.deepEqual([by("r9c"), by("r9d"), by("r9e")], [c.length, 0, e.length]);
+});
+
+test("the queue: a share cap below the others' submissions leaves no claim mostly empty: a fill round gives the room left (round 10 of #202397)", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const multi = async (s, handle, k, tag, at) => {
+    const files = {};
+    for (let j = 0; j < k; j++) files[`statements/${tag}${j}.lean`] = `${tag} ${j}`;
+    const t = await acceptSubmission(s, lookup, await body(handle, files, OTHER.key), at, { live: true });
+    assert.ok(t.ok, JSON.stringify(t));
+  };
+  for (const h of ["f1a", "f1b", "f1c", "f1d"]) keysOf[h] = OTHER.pub;
+  {
+    // Codex: n = 60, one handle's 260 older one-file submissions, two fresh 21-file ones (not "first" yet): the cap (20) holds
+    // the bulk handle and is under the others' submissions; before, the claim stopped at 20
+    const db = new sqlite.DatabaseSync(":memory:");
+    const s = new D1SubmitStore(d1(db));
+    const t0 = new Date(), H = (h) => new Date(t0.getTime() + h * 3600_000).toISOString();
+    await bulk(db, s, "f1a", 260, H(-9), "fa");
+    await multi(s, "f1b", 21, "fb", new Date(t0.getTime() - 600_000));
+    await multi(s, "f1c", 21, "fc", new Date(t0.getTime() - 600_000));
+    const got = await s.claim(60, 8e6, "claimf1a", 3600, t0, FAR);
+    assert.equal(got.length, 60, JSON.stringify(got.map((f) => f.handle)));
+    assert.ok(got.some((f) => f.handle === "f1b"));
+  }
+  {
+    // Antigravity: n = 100, 100 one-file submissions and three fresh 26-file ones (cap 25): 100, not 25
+    const db = new sqlite.DatabaseSync(":memory:");
+    const s = new D1SubmitStore(d1(db));
+    const t0 = new Date(), H = (h) => new Date(t0.getTime() + h * 3600_000).toISOString();
+    await bulk(db, s, "f1a", 100, H(-9), "ga");
+    for (const h of ["f1b", "f1c", "f1d"]) await multi(s, h, 26, `g${h}`, new Date(t0.getTime() - 600_000));
+    const got = await s.claim(100, 8e6, "claimf1b", 3600, t0, FAR);
+    assert.equal(got.length, 100, JSON.stringify(got.map((f) => f.handle)));
+  }
+  {
+    // round 11: the fill round only once the cap took nothing; a round that took something recounts the shares (a
+    // handle of 35-file submissions does not take 70 when the one-file handles left can fill the claim)
+    const db = new sqlite.DatabaseSync(":memory:");
+    const s = new D1SubmitStore(d1(db));
+    const t0 = new Date(), H = (h) => new Date(t0.getTime() + h * 3600_000).toISOString();
+    for (const h of ["f2c", "f2d", "f2e"]) keysOf[h] = OTHER.pub;
+    for (let j = 0; j < 4; j++) await multi(s, "f1a", 35, `h${j}x`, new Date(t0.getTime() - 600_000));
+    await bulk(db, s, "f1b", 100, H(-9), "hb");
+    for (const h of ["f2c", "f2d", "f2e"]) await bulk(db, s, h, 1, H(-9), `h${h}`);
+    const got = await s.claim(100, 8e6, "claimf1c", 3600, t0, FAR);
+    const by = (h) => got.filter((f) => f.handle === h).length;
+    assert.deepEqual([by("f1a"), by("f1b"), by("f2c") + by("f2d") + by("f2e")], [35, 62, 3]);
+    // (a handle's own submissions in filing order: its oldest is the one taken)
+    assert.ok(got.some((f) => f.path === "statements/h0x0.lean"), JSON.stringify(got.filter((f) => f.handle === "f1a").map((f) => f.path).slice(0, 2)));
+  }
+});
+
+test("the queue: a penalty committed between the backstop's read and its write moves the deadline back (round 12 of #202397)", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const db = new sqlite.DatabaseSync(":memory:");
+  const base = d1(db), hook = { at: null };
+  const tagged = (st, sql) => ({ ...st, _sql: sql, bind: (...a) => tagged(st.bind(...a), sql) });
+  const s = new D1SubmitStore({
+    prepare: (sql) => tagged(base.prepare(sql), sql),
+    async batch(stmts) {   // (the race: the penalty's run commits just before the rejection's batch)
+      if (hook.at && stmts.some((x) => /SET state = 'rejected'/.test(x._sql))) { hook.at(); hook.at = null; }
+      return base.batch(stmts);
+    },
+  });
+  const t0 = new Date(), H = (h) => new Date(t0.getTime() + h * 3600_000).toISOString();
+  keysOf.rc12 = OTHER.pub;
+  const run = () => db.prepare("INSERT OR IGNORE INTO sub_waste_runs (handle, since, until) VALUES ('rc12', ?, ?)").run(H(-2), H(70));
+  // the claim's sweep (expireKept): first keep 97 h ago (deadline 1 h ago); a run that began 2 h ago commits meanwhile
+  const [a] = await bulk(db, s, "rc12", 1, H(-120), "rca");
+  db.prepare("INSERT INTO sub_keeps (seq, n, since, last_at, kept, first_at) VALUES (?, 1, ?, ?, 1, ?)").run(a, H(-97), H(-97), H(-97));
+  hook.at = run;
+  await s.claim(10, 8e6, "claimrc12a", 3600, t0, H(-130));   // (the cut-off before it: the sweep only)
+  assert.equal(hook.at, null, "the sweep's rejection was reached");
+  assert.equal(db.prepare("SELECT state FROM sub_queue WHERE seq = ?").get(a).state, "queued");
+  // the report's deferral past the backstop (overKept): the same race, the deferral kept
+  const got = await s.claim(10, 8e6, "claimrc12b", 3600, t0, FAR);
+  assert.deepEqual(got.map((f) => f.seq), [a]);
+  db.exec("DELETE FROM sub_waste_runs");   // (as if not committed yet when the report reads the backstop)
+  hook.at = run;
+  // (two reports of it at once, a retried request: neither ends it; the second try's count goes with the deferral)
+  const deferral = { seq: a, outcome: "defer", reason: "second try: over its time limit", retryAt: H(1), slow: true };
+  const [[rep], [rep2]] = await Promise.all([s.report("claimrc12b", [deferral], t0), s.report("claimrc12b", [deferral], t0)]);
+  assert.equal(hook.at, null, "the report's rejection was reached");
+  assert.ok((rep.ok || rep2.ok) && !rep.rejected && !rep2.rejected, JSON.stringify([rep, rep2]));
+  const row = db.prepare("SELECT state, reason FROM sub_queue WHERE seq = ?").get(a);
+  assert.deepEqual([row.state, row.reason], ["queued", "second try: over its time limit"]);
+  assert.equal(db.prepare("SELECT n FROM sub_slow WHERE seq = ?").get(a).n, 1);
+  // with no penalty, the backstop ends it
+  db.exec("DELETE FROM sub_waste_runs");
+  await s.claim(10, 8e6, "claimrc12c", 3600, new Date(H(2)), H(-130));
+  assert.equal(db.prepare("SELECT state FROM sub_queue WHERE seq = ?").get(a).state, "rejected");
+  // the other keep limits are not paused: KEEP_MAX refusals alone end it even while the handle is deprioritized
+  const [b] = await bulk(db, s, "rc12", 1, H(-120), "rcb");
+  db.prepare("INSERT INTO sub_keeps (seq, n, since, last_at, kept, first_at) VALUES (?, ?, ?, ?, 1, ?)").run(b, KEEP_MAX - 1, H(-1), H(-1), H(-1));
+  db.prepare("INSERT OR IGNORE INTO sub_waste_runs (handle, since, until) VALUES ('rc12', ?, ?)").run(H(-2), H(70));
+  const gb = await s.claim(10, 8e6, "claimrc12d", 3600, new Date(H(2)), FAR);
+  assert.deepEqual(gb.map((f) => f.seq), [b]);
+  const [rb] = await s.report("claimrc12d", [{ seq: b, outcome: "defer", reason: "refused", keep: "count", retryAt: H(3) }], new Date(H(2)));
+  assert.ok(rb.ok && /refused with this file alone/.test(rb.rejected ?? ""), JSON.stringify(rb));
+  assert.equal(db.prepare("SELECT state FROM sub_queue WHERE seq = ?").get(b).state, "rejected");
+});
+
+test("the queue: fresh submissions each over the claim's size are not stuck behind each other's share (round 12 of #202397)", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const db = new sqlite.DatabaseSync(":memory:");
+  const s = new D1SubmitStore(d1(db));
+  const t0 = new Date();
+  for (const h of ["ov1", "ov2"]) {
+    keysOf[h] = OTHER.pub;
+    const files = {};
+    for (let j = 0; j < 25; j++) files[`statements/${h}x${j}.lean`] = `${h} ${j}`;
+    assert.ok((await acceptSubmission(s, lookup, await body(h, files, OTHER.key), new Date(t0.getTime() - 600_000), { live: true })).ok);
+  }
+  // n = 20: each 25-file submission is over the claim (the door allows them); one is taken (the first in a claim), not none
+  const got = await s.claim(20, 8e6, "claimov", 3600, t0, FAR);
+  assert.equal(got.length, 25);
+  assert.equal(new Set(got.map((f) => f.handle)).size, 1);
+});
+
+test("the queue: a later round's window holds only what can still fit (round 14 of #202397)", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const db = new sqlite.DatabaseSync(":memory:");
+  const s = new D1SubmitStore(d1(db));
+  const t0 = new Date(), H = (h) => new Date(t0.getTime() + h * 3600_000).toISOString();
+  keysOf.wsa = OTHER.pub;
+  const a = await bulk(db, s, "wsa", 200, H(-9), "wa");
+  for (let j = 0; j < 24; j++) {
+    keysOf[`wsb${j}`] = OTHER.pub;
+    const b = await bulk(db, s, `wsb${j}`, 8, H(-5), `wb${j}x`);
+    db.prepare("UPDATE sub_blobs SET size = 1500000 WHERE sha256 = (SELECT sha256 FROM sub_receipts WHERE seq = ?)").run(b[0]);
+  }
+  // 1 MB a claim: every other handle's file is over it; before, each round's window was 8 of wsa's and 192 of those
+  const got = await s.claim(60, 1e6, "claimws", 3600, t0, FAR);
+  assert.equal(got.length, 60);
+  assert.ok(got.every((f) => f.handle === "wsa"));
+  assert.ok(a.length >= 60);
+});
+
+test("the queue: a penalized handle stays at the back while another handle's submission waits, even one that no longer fits (round 15 of #202397)", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const db = new sqlite.DatabaseSync(":memory:");
+  const s = new D1SubmitStore(d1(db));
+  const t0 = new Date(), H = (h) => new Date(t0.getTime() + h * 3600_000).toISOString();
+  for (const h of ["pqa", "pqb", "pqm"]) keysOf[h] = OTHER.pub;
+  await bulk(db, s, "pqa", 1, H(-9), "qa");
+  const files = {};
+  for (let j = 0; j < 100; j++) files[`statements/qb${j}.lean`] = `qb ${j}`;
+  assert.ok((await acceptSubmission(s, lookup, await body("pqb", files, OTHER.key), new Date(t0.getTime() - 600_000), { live: true })).ok);
+  await bulk(db, s, "pqm", 99, H(-8), "qm");
+  db.prepare("INSERT INTO sub_waste (handle, until, rate, decided, wasted, penalized_at) VALUES ('pqm', ?, 1, 50, 50, ?)").run(H(40), H(-32));
+  const got = await s.claim(100, 8e6, "claimpq", 3600, t0, FAR);
+  assert.equal(got.filter((f) => f.handle === "pqm").length, 0, JSON.stringify(got.map((f) => f.handle)));
+});
+
+test("the queue: submissions over the author share do not fill every round's window (round 15 of #202397)", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const db = new sqlite.DatabaseSync(":memory:");
+  const s = new D1SubmitStore(d1(db));
+  const t0 = new Date(), H = (h) => new Date(t0.getTime() + h * 3600_000).toISOString();
+  keysOf.oca = OTHER.pub;
+  await bulk(db, s, "oca", 120, H(-9), "oa");
+  for (let i = 0; i < 99; i++) {
+    keysOf[`ocb${i}`] = OTHER.pub;
+    for (let k = 0; k < 2; k++) {
+      const files = {};
+      for (let j = 0; j < 26; j++) files[`statements/ob${i}y${k}z${j}.lean`] = `ob ${i} ${k} ${j}`;
+      assert.ok((await acceptSubmission(s, lookup, await body(`ocb${i}`, files, OTHER.key), new Date(t0.getTime() - 600_000), { live: true })).ok);
+    }
+  }
+  const got = await s.claim(100, 8e6, "claimoc", 3600, t0, FAR);
+  assert.ok(got.length >= 90, String(got.length));   // (before: 12)
+  assert.ok(got.filter((f) => f.handle === "oca").length >= 25, "the small handle gets its share");
+});
+
+test("the queue: shares recounted every round, a handle's first submission may go over its share, one fill round when the shares hold everything back (round 16 of #202397)", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  // [handle, submission sizes (files)] in filing order, all fresh (not "first" yet), n = 100: the files claimed
+  const cases = [
+    [[["a", [20, 35]], ["b", [1]], ["c", [1]], ["d", [1]]], 58],
+    [[["a", [26, 26]], ["b", [26, 26]]], 78],
+    [[["a", [1, 25]], ["b", [1, 25]], ["c", [1, 25]], ["d", [1, 25]]], 79],
+    [[["a", [13, 13]], ["b", [13, 13]], ["c", [13, 13]], ["d", [13, 13]]], 91],
+    [[["a", [30, 30]], ["b", [30, 30]]], 90],
+    [[["a", [1, 30]], ["b", [1]], ["c", [1]], ["d", [1]]], 34],
+    [[["a", [15, 30]], ["b", [15, 30]], ["c", [1]], ["d", [1]]], 92],
+  ];
+  let i = 0;
+  for (const [subs, want] of cases) {
+    const db = new sqlite.DatabaseSync(":memory:");
+    const s = new D1SubmitStore(d1(db));
+    const t0 = new Date();
+    i++;
+    for (const [h, sizes] of subs) {
+      keysOf[`r16${h}`] = OTHER.pub;
+      for (let k = 0; k < sizes.length; k++) {
+        const files = {};
+        for (let j = 0; j < sizes[k]; j++) files[`statements/r16c${i}${h}${k}x${j}.lean`] = `${i} ${h} ${k} ${j}`;
+        assert.ok((await acceptSubmission(s, lookup, await body(`r16${h}`, files, OTHER.key), new Date(t0.getTime() - 600_000), { live: true })).ok);
+      }
+    }
+    const got = await s.claim(100, 8e6, `claimr16x${i}`, 3600, t0, FAR);
+    assert.equal(got.length, want, JSON.stringify(subs));
+  }
+});
+
+test("the queue: fresh large submissions never take the shares of handles with small ones waiting (round 17 of #202397)", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const db = new sqlite.DatabaseSync(":memory:");
+  const s = new D1SubmitStore(d1(db));
+  const t0 = new Date(), H = (h) => new Date(t0.getTime() + h * 3600_000).toISOString();
+  for (const h of ["bka", "bkb", "bkc", "bkd", "bkz"]) keysOf[h] = OTHER.pub;
+  await bulk(db, s, "bka", 50, H(-9), "ka");
+  for (let k = 0; k < 5; k++) {
+    const files = {};
+    for (let j = 0; j < 99; j++) files[`statements/kz${k}y${j}.lean`] = `kz ${k} ${j}`;
+    assert.ok((await acceptSubmission(s, lookup, await body("bkz", files, OTHER.key), new Date(t0.getTime() - 600_000), { live: true })).ok);
+  }
+  for (const h of ["bkb", "bkc", "bkd"]) await bulk(db, s, h, 50, H(-8), `k${h}`);
+  const got = await s.claim(100, 8e6, "claimbk", 3600, t0, FAR);
+  const by = (h) => got.filter((f) => f.handle === h).length;
+  assert.deepEqual(["bka", "bkb", "bkc", "bkd", "bkz"].map(by), [25, 25, 25, 25, 0]);
+});
+
+test("the queue: many handles each with a small file and larger ones over the share still fill the claim within its rounds (round 17 of #202397)", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const db = new sqlite.DatabaseSync(":memory:");
+  const s = new D1SubmitStore(d1(db));
+  const t0 = new Date(), H = (h) => new Date(t0.getTime() + h * 3600_000).toISOString();
+  keysOf.mho = OTHER.pub;
+  await bulk(db, s, "mho", 100, H(-9), "mo");
+  for (let i = 0; i < 33; i++) {
+    keysOf[`mh${i}`] = OTHER.pub;
+    await bulk(db, s, `mh${i}`, 1, H(-8), `mh${i}s`);
+    for (let k = 0; k < 6; k++) {
+      const files = {};
+      for (let j = 0; j < 25; j++) files[`statements/mh${i}y${k}z${j}.lean`] = `mh ${i} ${k} ${j}`;
+      assert.ok((await acceptSubmission(s, lookup, await body(`mh${i}`, files, OTHER.key), new Date(t0.getTime() - 600_000), { live: true })).ok);
+    }
+  }
+  const got = await s.claim(100, 8e6, "claimmh", 3600, t0, FAR);
+  assert.ok(got.length >= 95, String(got.length));
+  assert.ok(got.filter((f) => f.handle === "mho").length >= 25, "the small handle gets its share");
+});
+
+test("the queue: room is given past the shares only after they are recounted, so a fresh large submission never takes a waiting small handle's share (round 18 of #202397)", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const run = async (setup, n) => {
+    const db = new sqlite.DatabaseSync(":memory:");
+    const s = new D1SubmitStore(d1(db));
+    const t0 = new Date(), H = (h) => new Date(t0.getTime() + h * 3600_000).toISOString();
+    let i = 0;
+    for (const [h, k, size, fresh] of setup) {
+      keysOf[`r18${h}`] = OTHER.pub;
+      if (!fresh) { await bulk(db, s, `r18${h}`, k, H(-9), `r18${h}q`); continue; }
+      for (let x = 0; x < k; x++) {
+        const files = {};
+        for (let j = 0; j < size; j++) files[`statements/r18${h}y${x}z${j}.lean`] = `${h} ${x} ${j} ${i++}`;
+        assert.ok((await acceptSubmission(s, lookup, await body(`r18${h}`, files, OTHER.key), new Date(t0.getTime() - 600_000), { live: true })).ok);
+      }
+    }
+    const got = await s.claim(n, 8e6, `claimr18${Math.random()}`, 3600, t0, FAR);
+    return (h) => got.filter((f) => f.handle === `r18${h}`).length;
+  };
+  // [handle, submissions, files each, fresh]
+  let by = await run([["a", 25, 1], ["b", 25, 1], ["c", 25, 1], ["d", 25, 1], ...Array.from({ length: 16 }, (_, j) => [`z${j}`, 10, 60, true])], 100);
+  assert.deepEqual(["a", "b", "c", "d", "z0"].map(by), [25, 25, 25, 25, 0]);
+  by = await run([["al", 100, 1], ["big", 1, 70, true], ["c", 1, 1], ["d", 1, 1], ["e", 1, 1]], 100);
+  assert.deepEqual(["al", "big"].map(by), [97, 0]);
+  by = await run([["al", 50, 1], ["bo", 50, 1], ["ca", 1, 1], ["big", 1, 48, true]], 100);
+  assert.equal(by("big"), 0);
+});
+
+test("the queue: the over-share sort never takes an aged submission's first turn, nor lets refused work past the refused share (round 19 of #202397)", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  let db0;
+  const mk = () => { const db = new sqlite.DatabaseSync(":memory:"); db0 = db; return { db, s: new D1SubmitStore(d1(db)) }; };
+  const t0 = new Date(), H = (h) => new Date(t0.getTime() + h * 3600_000).toISOString();
+  const big = async (s, h, k, at, tag) => {
+    keysOf[h] = OTHER.pub;
+    const files = {};
+    for (let j = 0; j < k; j++) files[`statements/${tag}${j}.lean`] = `${tag} ${j}`;
+    const r = await acceptSubmission(s, lookup, await body(h, files, OTHER.key), new Date(t0.getTime() - 60_000), { live: true });
+    assert.ok(r.ok, JSON.stringify(r));
+    const seqs = r.receipts.map((x) => x.seq), when = new Date(at).toISOString();
+    db0.prepare(`UPDATE sub_receipts SET received_at = ? WHERE seq IN (${seqs.join(",")})`).run(when);
+    db0.prepare("UPDATE sub_submissions SET received_at = ? WHERE id = (SELECT submission FROM sub_receipts WHERE seq = ?)").run(when, seqs[0]);
+    return seqs;
+  };
+  const refuse = (db, seqs) => { for (const q of seqs) db.prepare("INSERT INTO sub_keeps (seq, n, since, last_at, kept, first_at) VALUES (?, 1, ?, ?, 1, ?)").run(q, H(-1), H(-1), H(-1)); };
+  {
+    // an old (3 h), never kept 100-file submission and 200 newer one-file ones: it goes first, whole
+    const { db, s } = mk();
+    const a = await big(s, "r19a", 100, H(-3), "r19a");
+    keysOf.r19b = OTHER.pub;
+    await bulk(db, s, "r19b", 200, H(-1), "r19b");
+    const got = await s.claim(100, 8e6, "claimr19a", 3600, t0, FAR);
+    assert.deepEqual(got.map((f) => f.seq), a);
+  }
+  {
+    // the same with 51 files, 10 h old, and 100 one-file ones a minute old
+    const { db, s } = mk();
+    await big(s, "r19c", 51, H(-10), "r19c");
+    keysOf.r19d = OTHER.pub;
+    await bulk(db, s, "r19d", 100, new Date(t0.getTime() - 60_000).toISOString(), "r19d");
+    const got = await s.claim(100, 8e6, "claimr19b", 3600, t0, FAR);
+    assert.equal(got.filter((f) => f.handle === "r19c").length, 51);
+  }
+  {
+    // refused one-file work (kept an hour ago) and a fresh clean 60-file submission: the refused stay within their share
+    const { db, s } = mk();
+    keysOf.r19r = OTHER.pub;
+    refuse(db, await bulk(db, s, "r19r", 200, H(-5), "r19r"));
+    await big(s, "r19e", 60, t0.getTime() - 600_000, "r19e");
+    const got = await s.claim(100, 8e6, "claimr19c", 3600, t0, FAR);
+    // (25 while the clean one waits; once it is taken, nothing clean waits and the refused fill the room left)
+    assert.deepEqual([got.filter((f) => f.handle === "r19r").length, got.filter((f) => f.handle === "r19e").length], [40, 60]);
+  }
+  {
+    // two clean handles and two refused ones: the refused, together, at most their share
+    const { db, s } = mk();
+    for (const h of ["r19f", "r19g", "r19h", "r19i"]) keysOf[h] = OTHER.pub;
+    await bulk(db, s, "r19f", 100, H(-5), "r19f");
+    await bulk(db, s, "r19g", 100, H(-5), "r19g");
+    refuse(db, await bulk(db, s, "r19h", 100, H(-6), "r19h"));
+    refuse(db, await bulk(db, s, "r19i", 100, H(-6), "r19i"));
+    const got = await s.claim(100, 8e6, "claimr19d", 3600, t0, FAR);
+    assert.equal(got.length, 100);
+    assert.equal(got.filter((f) => f.handle === "r19h" || f.handle === "r19i").length, 25);
+  }
+});
+
+test("the queue: starved submissions sort with the rest; the guard reaches them through its own rows, whether its slot is free or not (round 20 of #202397)", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const t0 = new Date(), H = (h) => new Date(t0.getTime() + h * 3600_000).toISOString();
+  const mk = () => { const db = new sqlite.DatabaseSync(":memory:"); return { db, s: new D1SubmitStore(d1(db)) }; };
+  const multi = async (db, s, h, k, files, at, tag) => {
+    keysOf[h] = OTHER.pub;
+    const out = [];
+    for (let x = 0; x < k; x++) {
+      const fs = {};
+      for (let j = 0; j < files; j++) fs[`statements/${tag}${x}z${j}.lean`] = `${tag} ${x} ${j}`;
+      const r = await acceptSubmission(s, lookup, await body(h, fs, OTHER.key), new Date(t0.getTime() - 60_000), { live: true });
+      assert.ok(r.ok);
+      const seqs = r.receipts.map((y) => y.seq);
+      db.prepare(`UPDATE sub_receipts SET received_at = ? WHERE seq IN (${seqs.join(",")})`).run(at);
+      db.prepare("UPDATE sub_submissions SET received_at = ? WHERE id = (SELECT submission FROM sub_receipts WHERE seq = ?)").run(at, seqs[0]);
+      out.push(seqs);
+    }
+    return out;
+  };
+  const keep = (db, seqs, first, last) => { for (const q of seqs.flat()) db.prepare("INSERT INTO sub_keeps (seq, n, since, last_at, kept, first_at) VALUES (?, 1, ?, ?, 1, ?)").run(q, first, last, first); };
+  const spent = (db) => db.prepare("INSERT OR REPLACE INTO sub_meta (k, v) VALUES ('starved_at', ?)").run(new Date(t0.getTime() - 1800_000).toISOString());
+  {
+    // Codex: n = 20, 200 refused 11-file submissions kept 3 h ago, two fresh clean 25-file ones, the guard's slot spent
+    const { db, s } = mk();
+    keep(db, await multi(db, s, "r20r", 200, 11, H(-5), "r20r"), H(-3), H(-3));
+    await multi(db, s, "r20a", 1, 25, H(-0.2), "r20a");
+    await multi(db, s, "r20b", 1, 25, H(-0.2), "r20b");
+    spent(db);
+    const got = await s.claim(20, 8e6, "claimr20a", 3600, t0, FAR);
+    assert.ok(got.length > 0, "a claim is never empty while work it can take waits");
+  }
+  {
+    // Antigravity: one handle's three starved (kept 25 h ago) 26-file submissions and four fresh clean ones, slot spent:
+    // the starved handle does not take the whole claim
+    const { db, s } = mk();
+    keep(db, await multi(db, s, "r20s", 3, 26, H(-30), "r20s"), H(-25), H(-25));
+    for (const h of ["r20c", "r20d", "r20e", "r20f"]) await multi(db, s, h, 1, 26, H(-0.2), h);
+    spent(db);
+    const got = await s.claim(100, 8e6, "claimr20b", 3600, t0, FAR);
+    assert.ok(got.filter((f) => f.handle === "r20s").length <= 26, JSON.stringify(got.map((f) => f.handle)));
+  }
+  {
+    // the slot free: a large starved submission (not overdue) behind 250 small ones received after its last keep is reached and goes first
+    const { db, s } = mk();
+    const [st] = await multi(db, s, "r20t", 1, 60, H(-30), "r20t");
+    keep(db, [st], H(-20), H(-20));
+    for (let i = 0; i < 5; i++) { keysOf[`r20u${i}`] = OTHER.pub; await bulk(db, s, `r20u${i}`, 50, H(-15), `r20u${i}`); }
+    const got = await s.claim(100, 8e6, "claimr20c", 3600, t0, FAR);
+    assert.ok(st.every((q) => got.some((f) => f.seq === q)), "the starved submission is claimed");
+  }
+});
+
+test("the queue: the refused share holds while clean work waits even if it does not fit this claim; one handle alone is not over its own share (round 21 of #202397)", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const t0 = new Date(), H = (h) => new Date(t0.getTime() + h * 3600_000).toISOString();
+  const mk = () => { const db = new sqlite.DatabaseSync(":memory:"); return { db, s: new D1SubmitStore(d1(db)) }; };
+  const multi = async (db, s, h, k, files, at, tag) => {
+    keysOf[h] = OTHER.pub;
+    const out = [];
+    for (let x = 0; x < k; x++) {
+      const fs = {};
+      for (let j = 0; j < files; j++) fs[`statements/${tag}${x}z${j}.lean`] = `${tag} ${x} ${j}`;
+      const r = await acceptSubmission(s, lookup, await body(h, fs, OTHER.key), new Date(t0.getTime() - 60_000), { live: true });
+      assert.ok(r.ok);
+      const seqs = r.receipts.map((y) => y.seq);
+      db.prepare(`UPDATE sub_receipts SET received_at = ? WHERE seq IN (${seqs.join(",")})`).run(at);
+      db.prepare("UPDATE sub_submissions SET received_at = ? WHERE id = (SELECT submission FROM sub_receipts WHERE seq = ?)").run(at, seqs[0]);
+      out.push(seqs);
+    }
+    return out;
+  };
+  const keep = (db, seqs, first, last) => { for (const q of seqs.flat()) db.prepare("INSERT INTO sub_keeps (seq, n, since, last_at, kept, first_at) VALUES (?, 1, ?, ?, 1, ?)").run(q, first, last, first); };
+  const refused = (got) => got.filter((f) => f.handle.startsWith("r21r")).length;
+  {
+    // Antigravity (a): 200 refused one-file submissions and one fresh clean 76-file one: refused work keeps to its share
+    const { db, s } = mk();
+    keysOf.r21ra = OTHER.pub;
+    keep(db, await bulk(db, s, "r21ra", 200, H(-5), "r21ra"), H(-1), H(-1));
+    await multi(db, s, "r21a", 1, 76, H(-0.2), "r21a");
+    const got = await s.claim(100, 8e6, "claimr21a", 3600, t0, FAR);
+    assert.ok(refused(got) <= 25, `refused ${refused(got)} of ${got.length}`);
+  }
+  {
+    // Antigravity (b): a clean one-file submission, a clean 100-file one past its 2 hours, 99 refused one-file ones
+    const { db, s } = mk();
+    await multi(db, s, "r21c", 1, 1, H(-4), "r21c");
+    await multi(db, s, "r21b", 1, 100, H(-3), "r21b");
+    keysOf.r21rb = OTHER.pub;
+    keep(db, await bulk(db, s, "r21rb", 99, H(-5), "r21rb"), H(-1), H(-1));
+    const got = await s.claim(100, 8e6, "claimr21b", 3600, t0, FAR);
+    assert.ok(refused(got) <= 25, `refused ${refused(got)} of ${got.length}`);
+  }
+  {
+    // Antigravity issue 2: alice alone, an older 25-file submission and a newer one-file one, n = 20: the older goes first
+    const { db, s } = mk();
+    const [old] = await multi(db, s, "r21al", 1, 25, H(-10 / 60), "r21o");
+    await multi(db, s, "r21al", 1, 1, H(-5 / 60), "r21n");
+    const got = await s.claim(20, 8e6, "claimr21c", 3600, t0, FAR);
+    assert.ok(old.every((q) => got.some((f) => f.seq === q)), JSON.stringify(got.map((f) => f.path)));
+  }
+});
+
 // --- door storage: what a submission may add is reserved before anything is written; files only with their receipts ----
 const count = (db, sql, ...a) => Number(db.prepare(sql).get(...a).n);
 const seedHour = (db, handle, n, at = new Date().toISOString()) => {
@@ -2114,6 +2795,118 @@ test("the queue: second tries (sub_slow): counted from a slow deferral, given in
   await s.report(`claimslow0${k}`, [{ seq: 1, outcome: "rejected", reason: "timeout: checked alone, in a later batch, it ran over its time limit" }], t);
   view = await s.submission(a.submission);
   assert.deepEqual([view.receipts[0].state, view.receipts[0].reason], ["rejected", "timeout: checked alone, in a later batch, it ran over its time limit"]);
+});
+
+test("the queue: needsLocal (a job without Lean gave a file back for a hosted runner): a claim with noLocal leaves its submission out, any other claim takes it, a deferral without it clears the mark", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const db = new sqlite.DatabaseSync(":memory:");
+  const s = new D1SubmitStore(d1(db));
+  const t0 = new Date();
+  // alice: a statement and its proof (one submission); bob: a proof of another problem
+  const a = await acceptSubmission(s, lookup, await body("alice", { "statements/nl.lean": "alice's nl", "proofs/nl.lean": "alice's p-nl" }), t0, { live: true });
+  const b = await acceptSubmission(s, lookup, await body("bob", { "proofs/q.lean": "bob's q" }, OTHER.key), t0, { live: true });
+  assert.ok(a.ok && b.ok);
+  const [st, pr] = a.receipts.map((r) => r.seq).sort((x, y) => x - y), bq = b.receipts[0].seq;
+  const H = (h) => new Date(t0.getTime() + h * 3600_000);
+  const c1 = await s.claim(10, 8e6, "claimnl01", 3600, t0, FAR, { noLocal: true });
+  assert.deepEqual(c1.map((f) => f.seq).sort((x, y) => x - y), [st, pr, bq], "nothing marked yet: noLocal takes everything");
+  // the statement needs a check on a hosted runner; its proof waits with it (no mark); bob's file too, unmarked
+  const att = c1.find((f) => f.seq === st).attempts;
+  const res = parseResults([
+    { seq: st, outcome: "defer", retryAt: H(1).toISOString(), reason: "needs hosted runner: 3 runner failures already", needsLocal: true },
+    { seq: pr, outcome: "defer", retryAt: H(1).toISOString(), reason: "its statements/nl.lean waits" },
+    { seq: bq, outcome: "defer", retryAt: H(1).toISOString(), reason: "an earlier pull request" },
+  ]);
+  assert.deepEqual(res.map((r) => r.needsLocal), [true, undefined, undefined]);
+  assert.deepEqual(await s.report("claimnl01", res, t0), [{ seq: st, ok: true }, { seq: pr, ok: true }, { seq: bq, ok: true }]);
+  assert.deepEqual(db.prepare("SELECT seq FROM sub_needs_local").all().map((r) => r.seq), [st], "only the file reported needsLocal is marked");
+  // a claim with noLocal: alice's whole submission is left out (its statement is marked), bob's is taken
+  const c2 = await s.claim(10, 8e6, "claimnl02", 3600, H(1.1), FAR, { noLocal: true });
+  assert.deepEqual(c2.map((f) => f.seq), [bq], "noLocal: the marked submission left out, whole");
+  await s.report("claimnl02", parseResults([{ seq: bq, outcome: "landed", sha: "f".repeat(40) }]), H(1.1));
+  // a claim without noLocal (a hosted runner) takes it, whole; no try was spent by the deferral
+  const c3 = await s.claim(10, 8e6, "claimnl03", 3600, H(1.2), FAR);
+  assert.deepEqual(c3.map((f) => f.seq).sort((x, y) => x - y), [st, pr], "a claim without noLocal takes the marked submission");
+  assert.equal(c3.find((f) => f.seq === st).attempts, att, "a needsLocal deferral spends no attempt");
+  // the claim's answer carries each file's stored mark (the job keeps it on a deferral unless it checks the file)
+  assert.equal(c3.find((f) => f.seq === st).needsLocal, true, "the marked file carries needsLocal");
+  assert.equal(c3.find((f) => f.seq === pr).needsLocal, undefined, "its unmarked proof does not");
+  // the hosted runner defers it for another reason (no needsLocal): the mark is cleared, noLocal takes it again
+  await s.report("claimnl03", parseResults([
+    { seq: st, outcome: "defer", retryAt: H(1.3).toISOString(), reason: "the push to main was refused" },
+    { seq: pr, outcome: "defer", retryAt: H(1.3).toISOString(), reason: "its statements/nl.lean waits" },
+  ]), H(1.2));
+  assert.equal(db.prepare("SELECT COUNT(*) AS c FROM sub_needs_local").get().c, 0, "a deferral without needsLocal clears the mark");
+  const c4 = await s.claim(10, 8e6, "claimnl04", 3600, H(1.4), FAR, { noLocal: true });
+  assert.deepEqual(c4.map((f) => f.seq).sort((x, y) => x - y), [st, pr]);
+  assert.ok(c4.every((f) => f.needsLocal === undefined), "the mark cleared: no longer in the claim's answer");
+  // a report from a claim that does not hold the file marks nothing
+  await s.report("claimother9", parseResults([{ seq: st, outcome: "defer", retryAt: H(2).toISOString(), reason: "x", needsLocal: true }]), H(1.4));
+  assert.equal(db.prepare("SELECT COUNT(*) AS c FROM sub_needs_local").get().c, 0);
+  // only literal true, only on a deferral
+  assert.equal(parseResults([{ seq: st, outcome: "defer", retryAt: H(2).toISOString(), reason: "x", needsLocal: "true" }])[0].needsLocal, undefined);
+  assert.equal(parseResults([{ seq: st, outcome: "fault", reason: "x", needsLocal: true }])[0].needsLocal, undefined);
+});
+
+test("the queue: needsLocalOnly (a job with Lean whose checking server is down or full): only the submissions with a file marked needsLocal, whole, oldest first, within n; nothing else", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const db = new sqlite.DatabaseSync(":memory:");
+  const s = new D1SubmitStore(d1(db));
+  const t0 = new Date();
+  // alice: a statement and its proof (one submission); bob: a proof; carol: a statement
+  const a = await acceptSubmission(s, lookup, await body("alice", { "statements/nlo.lean": "alice's nlo", "proofs/nlo.lean": "alice's p-nlo" }), t0, { live: true });
+  const b = await acceptSubmission(s, lookup, await body("bob", { "proofs/q2.lean": "bob's q2" }, OTHER.key), t0, { live: true });
+  assert.ok(a.ok && b.ok);
+  const [st, pr] = a.receipts.map((r) => r.seq).sort((x, y) => x - y), bq = b.receipts[0].seq;
+  const H = (h) => new Date(t0.getTime() + h * 3600_000);
+  // nothing marked: a needsLocalOnly claim takes nothing (the rest waits for the checking server)
+  assert.deepEqual(await s.claim(10, 8e6, "claimlo00", 3600, t0, FAR, { needsLocalOnly: true }), [], "nothing marked: nothing taken");
+  const c1 = await s.claim(10, 8e6, "claimlo01", 3600, t0, FAR, { noLocal: true });
+  assert.equal(c1.length, 3);
+  await s.report("claimlo01", parseResults([
+    { seq: st, outcome: "defer", retryAt: H(1).toISOString(), reason: "needs hosted runner: owed a check alone", needsLocal: true },
+    { seq: pr, outcome: "defer", retryAt: H(1).toISOString(), reason: "its statements/nlo.lean waits" },
+    { seq: bq, outcome: "defer", retryAt: H(1).toISOString(), reason: "an earlier pull request" },
+  ]), t0);
+  // before the retry time: nothing (the deferral's retryAt holds for this claim too)
+  assert.deepEqual(await s.claim(10, 8e6, "claimlo02", 3600, H(0.5), FAR, { needsLocalOnly: true }), []);
+  // after it: alice's whole submission (the marked statement and its proof), never bob's unmarked one
+  const c3 = await s.claim(10, 8e6, "claimlo03", 3600, H(1.1), FAR, { needsLocalOnly: true });
+  assert.deepEqual(c3.map((f) => f.seq).sort((x, y) => x - y), [st, pr], "needsLocalOnly: the marked submission, whole");
+  assert.deepEqual(c3.map((f) => [f.seq, f.needsLocal]).sort((x, y) => x[0] - y[0]), [[st, true], [pr, undefined]], "needsLocalOnly: the stored mark in the answer");
+  // checked there (landed): the mark no longer counts; bob's file stays for an ordinary claim
+  await s.report("claimlo03", parseResults([{ seq: st, outcome: "landed", sha: "e".repeat(40) }, { seq: pr, outcome: "landed", sha: "e".repeat(40) }]), H(1.1));
+  assert.deepEqual(await s.claim(10, 8e6, "claimlo04", 3600, H(1.2), FAR, { needsLocalOnly: true }), [], "landed: no longer taken");
+  const c5 = await s.claim(10, 8e6, "claimlo05", 3600, H(1.2), FAR);
+  assert.deepEqual(c5.map((f) => f.seq), [bq]);
+});
+
+test("the queue: needsLocalOnly claims take turns between authors (round 13, Antigravity 2: SITE_NEEDS_LOCAL_MAX equals CLAIM_SHARE_MIN, so the share never binds)", { skip: !sqlite && "node:sqlite unavailable" }, async () => {
+  const db = new sqlite.DatabaseSync(":memory:");
+  const s = new D1SubmitStore(d1(db));
+  const t0 = new Date();
+  // alice: three marked submissions, received first; bob: one, received after them
+  const subs = [];
+  for (const k of [1, 2, 3]) subs.push(await acceptSubmission(s, lookup, await body("alice", { [`statements/ta${k}.lean`]: `alice's ta${k}` }), t0, { live: true }));
+  subs.push(await acceptSubmission(s, lookup, await body("bob", { "statements/tb1.lean": "bob's tb1" }, OTHER.key), t0, { live: true }));
+  assert.ok(subs.every((x) => x.ok));
+  const [a1, a2, a3, b1] = subs.map((x) => x.receipts[0].seq);
+  const H = (h) => new Date(t0.getTime() + h * 3600_000);
+  const c1 = await s.claim(10, 8e6, "claimtu01", 3600, t0, FAR, { noLocal: true });
+  assert.equal(c1.length, 4);
+  await s.report("claimtu01", parseResults([a1, a2, a3, b1].map((seq) => ({ seq, outcome: "defer", retryAt: H(1).toISOString(), reason: "needs hosted runner: owed a check alone", needsLocal: true }))), t0);
+  // a claim of 2: alice's oldest, then bob's (his turn), not alice's second
+  const c2 = await s.claim(2, 8e6, "claimtu02", 3600, H(1.1), FAR, { needsLocalOnly: true });
+  assert.deepEqual(c2.map((f) => f.seq).sort((x, y) => x - y), [a1, b1], "needsLocalOnly: one submission an author while another author has marked work");
+  // only alice's left: she takes the rest of the claim (no turn to wait for)
+  const c3 = await s.claim(10, 8e6, "claimtu03", 3600, H(1.2), FAR, { needsLocalOnly: true });
+  assert.deepEqual(c3.map((f) => f.seq).sort((x, y) => x - y), [a2, a3], "needsLocalOnly: a lone author is not held back");
+  // an ordinary claim is not touched by the rule: main's fair share (#202397) already orders the window in turns
+  // (alice's first, bob's first, alice's second), so a claim of 2 takes one of each there too
+  const d = new sqlite.DatabaseSync(":memory:"), s2 = new D1SubmitStore(d1(d));
+  const o = [];
+  for (const k of [1, 2]) o.push(await acceptSubmission(s2, lookup, await body("alice", { [`statements/oa${k}.lean`]: `alice's oa${k}` }), t0, { live: true }));
+  o.push(await acceptSubmission(s2, lookup, await body("bob", { "statements/ob1.lean": "bob's ob1" }, OTHER.key), t0, { live: true }));
+  const c4 = await s2.claim(2, 8e6, "claimtu04", 3600, t0, FAR);
+  assert.deepEqual(c4.map((f) => f.seq).sort((x, y) => x - y), [o[0], o[2]].map((x) => x.receipts[0].seq), "an ordinary claim: main's turns");
 });
 
 // --- the purge after a main sync (lib/submitstore.ts purgeDead, lib/mainpurge.ts) --------------------------------------

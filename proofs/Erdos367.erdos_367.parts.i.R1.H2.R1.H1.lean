@@ -1,68 +1,78 @@
 import OMAReductions.R_Erdos367_erdos_367_parts_i_R1_H2_R1
+import Mathlib
 
-open Asymptotics Filter Erdos367
+/-!
+# Erdos367.erdos_367.parts.i.R1.H2.R1.H1
 
-theorem OMA.solution :
-    OMA.R_Erdos367_erdos_367_parts_i_R1_H2_R1.H1 := by
-  intro hcore k hk
-  let P : ℕ → ℕ := fun n => ∏ m ∈ Finset.Ico n (n + k), B 2 m
-  let e : ℕ → ℝ := fun n => max 0 (Real.log (P n : ℝ) / Real.log (n : ℝ) - 2)
-  refine ⟨e, ?_, ?_⟩
-  · rw [isLittleO_iff]
-    intro c hc
-    set r : ℕ := ⌈1 / c⌉₊ + 1
-    have hr1 : 1 ≤ r := by omega
-    obtain ⟨N, hN⟩ := hcore k hk r hr1
-    refine eventually_atTop.mpr ⟨max N 2, fun n hn => ?_⟩
-    have hnN : N ≤ n := le_trans (le_max_left _ _) hn
-    have hn2 : 2 ≤ n := le_trans (le_max_right _ _) hn
-    have hbound : P n ^ r ≤ n ^ (2 * r + 1) := hN n hnN
-    have hlogn_pos : 0 < Real.log (n : ℝ) := Real.log_pos (by exact_mod_cast (show 1 < n by omega))
-    have he_nn : 0 ≤ e n := le_max_left _ _
-    have he_le : e n ≤ 1 / (r : ℝ) := by
-      apply max_le (by positivity)
-      by_cases hP0 : P n = 0
-      · rw [hP0, Nat.cast_zero, Real.log_zero, zero_div, zero_sub]
-        have : (0 : ℝ) ≤ 1 / (r : ℝ) := by positivity
+With `P n = ∏ m ∈ Ico n (n + k), B 2 m` take `e n = max 0 (log P / log n - 2)`. Then
+`P ≤ n ^ (2 + e n)` for `n ≥ 2`, and `P ^ r ≤ n ^ (2 r + 1)` gives `0 ≤ e n ≤ 1 / r` eventually,
+so `e → 0`.
+-/
+
+open Asymptotics Filter Topology
+
+namespace OMAe367H1
+
+def P (k n : ℕ) : ℕ := ∏ m ∈ Finset.Ico n (n + k), Erdos367.B 2 m
+
+end OMAe367H1
+
+open OMAe367H1 in
+theorem OMA.solution : OMA.R_Erdos367_erdos_367_parts_i_R1_H2_R1.H1 := by
+  intro h k hk
+  refine ⟨fun n => max 0 (Real.log (P k n : ℝ) / Real.log n - 2), ?_, ?_⟩
+  · show (fun n => max 0 (Real.log (P k n : ℝ) / Real.log n - 2)) =o[atTop] (fun _ => (1 : ℝ))
+    rw [Asymptotics.isLittleO_one_iff, Metric.tendsto_atTop]
+    intro δ hδ
+    obtain ⟨r, hr⟩ := exists_nat_gt (1 / δ)
+    have hr0 : (0 : ℝ) < r := lt_trans (by positivity) hr
+    have hr1 : 1 ≤ r := by
+      have : 0 < r := by exact_mod_cast hr0
+      omega
+    obtain ⟨N, hN⟩ := h k hk r hr1
+    refine ⟨max N 2, fun n hn => ?_⟩
+    have hn2 : 2 ≤ n := le_of_max_le_right hn
+    have hNn : N ≤ n := le_of_max_le_left hn
+    have hpow : P k n ^ r ≤ n ^ (2 * r + 1) := hN n hNn
+    have hlogn : 0 < Real.log n := Real.log_pos (by exact_mod_cast (by omega : 1 < n))
+    have key : (r : ℝ) * Real.log (P k n) ≤ (2 * r + 1) * Real.log n := by
+      rcases Nat.eq_zero_or_pos (P k n) with h0 | h0
+      · rw [h0, Nat.cast_zero, Real.log_zero, mul_zero]; positivity
+      · have hc : ((P k n : ℝ)) ^ r ≤ (n : ℝ) ^ (2 * r + 1) := by exact_mod_cast hpow
+        have hpos : (0 : ℝ) < (P k n : ℝ) ^ r := by
+          have : (0 : ℝ) < P k n := by exact_mod_cast h0
+          positivity
+        have := Real.log_le_log hpos hc
+        rw [Real.log_pow, Real.log_pow] at this
+        push_cast at this
         linarith
-      · have hPpos : (0 : ℝ) < (P n : ℝ) := by exact_mod_cast Nat.pos_of_ne_zero hP0
-        have hR : (P n : ℝ) ^ r ≤ (n : ℝ) ^ (2 * r + 1) := by exact_mod_cast hbound
-        have hlog := Real.log_le_log (by positivity) hR
-        rw [Real.log_pow, Real.log_pow] at hlog
-        have hrpos : (0 : ℝ) < (r : ℝ) := by exact_mod_cast (show 0 < r by omega)
-        have hdiv : Real.log (P n : ℝ) / Real.log (n : ℝ) ≤ 2 + 1 / (r : ℝ) := by
-          rw [div_le_iff₀ hlogn_pos]
-          have h1 : (r : ℝ) * Real.log (P n : ℝ) ≤ (2 * (r : ℝ) + 1) * Real.log (n : ℝ) := by
-            push_cast at hlog; linarith
-          have h2 : Real.log (P n : ℝ) ≤ (2 * (r : ℝ) + 1) / (r : ℝ) * Real.log (n : ℝ) := by
-            rw [div_mul_eq_mul_div, le_div_iff₀ hrpos]; linarith
-          have h3 : (2 * (r : ℝ) + 1) / (r : ℝ) = 2 + 1 / (r : ℝ) := by field_simp [hrpos.ne']
-          rw [h3] at h2
-          linarith
-        linarith
-    have hrgt : 1 / c < (r : ℝ) := by push_cast [r]; linarith [Nat.le_ceil (1 / c)]
-    have hinv : 1 / (r : ℝ) ≤ c := by
-      have hrpos : (0 : ℝ) < (r : ℝ) := by exact_mod_cast (show 0 < r by omega)
-      rw [div_le_iff₀ hrpos]
-      have := (div_lt_iff₀ hc).mp hrgt
+    have hdiv : Real.log (P k n) / Real.log n ≤ 2 + 1 / r := by
+      rw [div_le_iff₀ hlogn]
+      have e1 : (2 + 1 / (r : ℝ)) * Real.log n = ((2 * r + 1) * Real.log n) / r := by
+        field_simp
+      rw [e1, le_div_iff₀ hr0]
       linarith
-    rw [Real.norm_of_nonneg he_nn, Pi.one_apply, norm_one, mul_one]
-    exact le_trans he_le hinv
-  · refine eventually_atTop.mpr ⟨2, fun n hn => ?_⟩
-    have hn_pos : (0 : ℝ) < (n : ℝ) := by exact_mod_cast (show 0 < n by omega)
-    have hlogn_pos : 0 < Real.log (n : ℝ) := Real.log_pos (by exact_mod_cast (show 1 < n by omega))
-    by_cases hP0 : P n = 0
-    · change (P n : ℝ) ≤ _
-      rw [hP0, Nat.cast_zero]
-      exact Real.rpow_nonneg hn_pos.le _
-    · change (P n : ℝ) ≤ (n : ℝ) ^ (2 + e n)
-      have hPpos : (0 : ℝ) < (P n : ℝ) := by exact_mod_cast Nat.pos_of_ne_zero hP0
-      have hge : Real.log (P n : ℝ) / Real.log (n : ℝ) ≤ 2 + e n := by
-        have := le_max_right (0 : ℝ) (Real.log (P n : ℝ) / Real.log (n : ℝ) - 2)
-        dsimp only [e]
+    have h1r : 1 / (r : ℝ) < δ := by
+      rw [div_lt_iff₀ hr0]
+      rw [div_lt_iff₀ hδ] at hr
+      linarith
+    rw [Real.dist_eq, sub_zero, abs_of_nonneg (le_max_left _ _)]
+    exact max_lt hδ (by linarith)
+  · rw [Filter.eventually_atTop]
+    refine ⟨2, fun n hn => ?_⟩
+    show ((P k n : ℕ) : ℝ) ≤ (n : ℝ) ^ (2 + max 0 (Real.log (P k n : ℝ) / Real.log n - 2))
+    have hn0 : (0 : ℝ) < n := by exact_mod_cast (by omega : 0 < n)
+    have hlogn : 0 < Real.log n := Real.log_pos (by exact_mod_cast (by omega : 1 < n))
+    rcases Nat.eq_zero_or_pos (P k n) with h0 | h0
+    · rw [h0, Nat.cast_zero]
+      exact Real.rpow_nonneg hn0.le _
+    · have hPpos : (0 : ℝ) < P k n := by exact_mod_cast h0
+      rw [Real.rpow_def_of_pos hn0]
+      have hm : Real.log (P k n : ℝ) / Real.log n - 2
+          ≤ max 0 (Real.log (P k n : ℝ) / Real.log n - 2) := le_max_right _ _
+      have hle : Real.log (P k n : ℝ)
+          ≤ (2 + max 0 (Real.log (P k n : ℝ) / Real.log n - 2)) * Real.log n := by
+        rw [← div_le_iff₀ hlogn]
         linarith
-      have hmul : Real.log (P n : ℝ) ≤ (2 + e n) * Real.log (n : ℝ) :=
-        (div_le_iff₀ hlogn_pos).mp hge
-      calc (P n : ℝ) = Real.exp (Real.log (P n : ℝ)) := (Real.exp_log hPpos).symm
-        _ ≤ Real.exp ((2 + e n) * Real.log (n : ℝ)) := Real.exp_le_exp.mpr hmul
-        _ = (n : ℝ) ^ (2 + e n) := by rw [Real.rpow_def_of_pos hn_pos, mul_comm]
+      calc (P k n : ℝ) = Real.exp (Real.log (P k n)) := (Real.exp_log hPpos).symm
+        _ ≤ _ := Real.exp_le_exp.mpr (by rw [mul_comm]; exact hle)

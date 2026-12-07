@@ -3,6 +3,10 @@
 # Usage: tools/check.sh proofs/<id>.lean [verdict.json]
 # Needs OMA_FC = a formal-conjectures checkout at the commit in data/catalog.json, with the Mathlib cache.
 set -uo pipefail
+# OMA_NO_LOCAL_CHECKS=1: the runner's own switch (its .env or service environment): no Lean check here, ever.
+if [[ ${OMA_NO_LOCAL_CHECKS:-0} != 0 ]]; then
+  echo "OMA_NO_LOCAL_CHECKS=1: tools/check.sh refuses to start: no Lean check on this runner" >&2; exit 9
+fi
 FILE="$1"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # The verdict path is made absolute now: the script later moves into the formal-conjectures checkout, and a relative
@@ -251,9 +255,58 @@ if err:
     out.append(os.fsdecode(err))
 sys.stdout.buffer.write(os.fsencode("\n".join(out)))
 ' "$ERR" "$SUB" "$INSERTED")" || LOG="$MSGS"
+# Lean's exit 1 that is the checker's own failure, not the file's: Lean's out-of-memory panic (on standard error, which
+# the file cannot write to: IO and #eval are forbidden) or a compiled module (.olean) that is unreadable, or missing
+# while its source is in its package (Lean's own message, with the file's private name, which the file cannot know; a
+# module that does not exist, no source either, is the file's own error). A fault, tried again, never
+# a rejection charged to the author (lib/submitstore.ts isWaste).
+INFRA=""
+if [ $RC -eq 1 ]; then
+  if grep -aqE '^INTERNAL PANIC: out of memory' "$ERR" 2>/dev/null; then INFRA="Lean ran out of memory"
+  elif printf '%s\n' "$MSGS" | SUB="$SUB" python3 -I -c '
+import glob, json, os, re, sys
+# Lean 4.33: "object file \x27<path>\x27 of module <M> does not exist", "failed to read file \x27<path>.olean\x27..."
+missing = re.compile(r"^object file \x27(?:([^\x27]*)/)?\.lake/build/lib/lean/([^\x27]*)\.olean\x27 of module \S+ does not exist")
+# a whole library not built here (an empty Mathlib cache): "unknown module prefix \x27<Root>\x27" (then the search path)
+prefix = re.compile(r"^unknown module prefix \x27\W*(\w+)\W*\x27")
+def library(root):
+    # a library root the checker provides: Lean\x27s own, or a source tree in this workspace or one of its packages
+    if root in ("Init", "Std", "Lean", "Lake"):
+        return True
+    for d in ["."] + glob.glob(".lake/packages/*"):
+        if os.path.isfile(d + "/" + root + ".lean") or os.path.isdir(d + "/" + root):
+            return True
+    return False
+unreadable = re.compile(r"^failed to read file \x27[^\x27]*\.olean\x27")
+data = os.fsdecode(sys.stdin.buffer.read())
+for line in data.split("\n"):
+    try:
+        m = json.loads(line)
+    except ValueError:
+        continue
+    if not isinstance(m, dict) or m.get("severity") != "error" or m.get("fileName") != os.environ["SUB"]:
+        continue
+    text = str(m.get("data", ""))
+    if unreadable.match(text):
+        sys.exit(0)
+    g = missing.match(text)
+    # missing, but its source is in the package (a module that exists, not built here): ours; no source: no such
+    # module, an error of the file itself
+    if g and os.path.isfile((g.group(1) or ".") + "/" + g.group(2) + ".lean"):
+        sys.exit(0)
+    g = prefix.match(text)
+    if g and library(g.group(1)):
+        sys.exit(0)
+sys.exit(1)'; then INFRA="an imported module's compiled file (.olean) is missing or unreadable"; fi
+fi
 rm -f "$SUB" "$ERR"
+[ -n "$INFRA" ] && { emit fault "checker infrastructure: $INFRA (Lean exit 1)" "$LOG"; exit 2; }
 [ $RC -eq 124 ] && { emit rejected "timeout: over 30 minutes" "$LOG"; exit 1; }
-[ $RC -ne 0 ] && { emit rejected "does not compile" "$LOG"; exit 1; }
+# exit 1 is Lean's own "the file has errors"; any other exit (a signal: an out-of-memory kill...) names its code, so the
+# site's waste rate (lib/submitstore.ts isWaste) never charges a kill to the file's author
+[ $RC -eq 1 ] && { emit rejected "does not compile" "$LOG"; exit 1; }
+[ $RC -gt 128 ] && { emit rejected "does not compile (exit $RC: killed)" "$LOG"; exit 1; }   # (checked again, alone: tools/batch_check.sh needs_solo_retry)
+[ $RC -ne 0 ] && { emit rejected "does not compile (exit $RC)" "$LOG"; exit 1; }
 # Read the whole pipe. With grep -q an early match can close it while printf is
 # still writing, making pipefail hide the match behind a SIGPIPE.
 SCAN_RC=0

@@ -1,250 +1,172 @@
 import OMAStatements.S_mo_351318
+import Mathlib
 
-/-!
-# Proof of MathOverflow 351318
 
-Let `E : Matrix (Fin m) (Fin n) ℝ`, `f : Fin m → ℝ`, and `a b : Fin n → ℝ` with `a i > 0`
-and nonempty feasible set `{x | Feasible E f x}`.
-
-1. Because `objective a b x = ∑ i, (a i * (x i - b i / a i)^2 - (b i)^2 / a i)` is coercive
-   and continuous on the closed feasible set, a global minimizer `x₀` exists by compactness
-   of a bounded sublevel slice.
-2. Any feasible global minimizer `x` satisfies `Candidate E f a b x`: for every feasible
-   face direction `v` (`E *ᵥ v = 0` and `x i = 0 → v i = 0`), small perturbations `x + t • v`
-   remain feasible, forcing `linearChange a b x v = 0`.
-3. Any two `Candidate` points with the same support `{i | x i ≠ 0}` satisfy
-   `linearChange a b x (x - y) = linearChange a b y (x - y) = 0`, whose difference is
-   `∑ i, 2 * a i * (x i - y i)^2 = 0`, giving `x = y`. Hence `{x | Candidate E f a b x}` injects
-   into `Finset (Fin n)` and is finite.
-4. Consequently, global minimizers over `Feasible` coincide with minimizers over `Candidate`.
--/
-
-namespace OMA.S_mo_351318_proof
-
-open scoped BigOperators
-open OMA.S_mo_351318
-
-private lemma objective_sub_eq {n : ℕ} (a b x y : Fin n → ℝ) :
-    objective a b y - objective a b x =
-      linearChange a b x (y - x) + ∑ i, a i * (y i - x i) ^ 2 := by
-  simp only [objective, linearChange, Pi.sub_apply, ← Finset.sum_sub_distrib,
-    ← Finset.sum_add_distrib]
-  refine Finset.sum_congr rfl fun i _ => ?_
+theorem Y351318_exp {n : ℕ} (a b x v : Fin n → ℝ) (t : ℝ) :
+    OMA.S_mo_351318.objective a b (x + t • v) = OMA.S_mo_351318.objective a b x +
+      t * OMA.S_mo_351318.linearChange a b x v + t ^ 2 * ∑ i, a i * v i ^ 2 := by
+  unfold OMA.S_mo_351318.objective OMA.S_mo_351318.linearChange
+  rw [Finset.mul_sum, Finset.mul_sum, ← Finset.sum_add_distrib, ← Finset.sum_add_distrib]
+  apply Finset.sum_congr rfl
+  intro i _
+  simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul]
   ring
 
-private lemma feasible_isClosed {m n : ℕ} (E : Matrix (Fin m) (Fin n) ℝ) (f : Fin m → ℝ) :
-    IsClosed {x : Fin n → ℝ | Feasible E f x} := by
-  have h1 : IsClosed {x : Fin n → ℝ | E.mulVec x = f} := by
-    have hcont : Continuous (fun x : Fin n → ℝ => E.mulVec x) := by
-      rw [continuous_pi_iff]
-      intro i
-      simp only [Matrix.mulVec, dotProduct]
-      fun_prop
-    exact isClosed_singleton.preimage hcont
-  have h2 : IsClosed {x : Fin n → ℝ | ∀ i, 0 ≤ x i} := by
-    have heq : {x : Fin n → ℝ | ∀ i, 0 ≤ x i} = ⋂ i : Fin n, {x | 0 ≤ x i} := by
-      ext x; simp
-    rw [heq]
-    exact isClosed_iInter fun i => isClosed_le continuous_const (continuous_apply i)
-  exact h1.inter h2
-
-private lemma exists_feasible_minimizer {m n : ℕ} (E : Matrix (Fin m) (Fin n) ℝ) (f : Fin m → ℝ)
-    (a b : Fin n → ℝ) (ha : ∀ i, 0 < a i) (hfeas : ∃ x, Feasible E f x) :
-    ∃ x, Feasible E f x ∧ ∀ y, Feasible E f y → objective a b x ≤ objective a b y := by
-  obtain ⟨x₀, hx₀⟩ := hfeas
-  let M : ℝ := objective a b x₀ + ∑ i, (b i) ^ 2 / a i
-  let termBound : Fin n → ℝ := fun i => 1 + max 0 M / a i + |b i / a i|
-  have hterm_nonneg : ∀ i, 0 ≤ termBound i := fun i => by
-    have h1 : 0 ≤ max 0 M / a i := div_nonneg (le_max_left 0 M) (ha i).le
-    have h2 : 0 ≤ |b i / a i| := abs_nonneg _
-    dsimp only [termBound]
-    linarith
-  let C : ℝ := 1 + ∑ i, termBound i
-  have hC_pos : 0 ≤ C := by
-    have hsum : 0 ≤ ∑ i, termBound i := Finset.sum_nonneg fun i _ => hterm_nonneg i
-    linarith
-  have hbound : ∀ x : Fin n → ℝ, objective a b x ≤ objective a b x₀ →
-      x ∈ Metric.closedBall (0 : Fin n → ℝ) C := by
-    intro x hx
-    rw [Metric.mem_closedBall, dist_zero_right, pi_norm_le_iff_of_nonneg hC_pos]
-    intro i
-    have hsq : ∀ j, a j * (x j - b j / a j) ^ 2 =
-        (a j * (x j) ^ 2 - 2 * b j * x j) + (b j) ^ 2 / a j := by
-      intro j
-      have haj : a j ≠ 0 := (ha j).ne'
-      field_simp
-      ring
-    have hsum_sq : ∑ j, a j * (x j - b j / a j) ^ 2 = objective a b x + ∑ j, (b j) ^ 2 / a j := by
-      simp only [hsq, Finset.sum_add_distrib, objective]
-    have hterm_le : a i * (x i - b i / a i) ^ 2 ≤ M := by
-      have hnonneg : ∀ j ∈ Finset.univ, 0 ≤ a j * (x j - b j / a j) ^ 2 := fun j _ =>
-        mul_nonneg (ha j).le (sq_nonneg _)
-      have hsingle : a i * (x i - b i / a i) ^ 2 ≤ ∑ j, a j * (x j - b j / a j) ^ 2 :=
-        Finset.single_le_sum hnonneg (Finset.mem_univ i)
-      linarith [hsingle, hsum_sq]
-    have hsq_le : (x i - b i / a i) ^ 2 ≤ max 0 M / a i := by
-      rw [le_div_iff₀ (ha i)]
-      calc (x i - b i / a i) ^ 2 * a i = a i * (x i - b i / a i) ^ 2 := by ring
-        _ ≤ M := hterm_le
-        _ ≤ max 0 M := le_max_right 0 M
-    have habs_diff : |x i - b i / a i| ≤ 1 + (x i - b i / a i) ^ 2 := by
-      nlinarith [abs_nonneg (x i - b i / a i), sq_abs (x i - b i / a i)]
-    have hxi : ‖x i‖ ≤ termBound i := by
-      rw [Real.norm_eq_abs]
-      have htri : |x i| ≤ |x i - b i / a i| + |b i / a i| := by
-        simpa [sub_add_cancel] using abs_add_le (x i - b i / a i) (b i / a i)
-      dsimp only [termBound]
-      linarith
-    have hsingle_C : termBound i ≤ ∑ j, termBound j :=
-      Finset.single_le_sum (fun j _ => hterm_nonneg j) (Finset.mem_univ i)
-    linarith
-  let K : Set (Fin n → ℝ) := {x | Feasible E f x} ∩ Metric.closedBall (0 : Fin n → ℝ) C
-  have hK_compact : IsCompact K := (isCompact_closedBall 0 C).inter_left (feasible_isClosed E f)
-  have hK_nonempty : K.Nonempty := ⟨x₀, hx₀, hbound x₀ le_rfl⟩
-  have hcont : ContinuousOn (objective a b) K := by
-    have h : Continuous (objective a b) := by
-      unfold objective
-      fun_prop
-    exact h.continuousOn
-  obtain ⟨x, hxK, hmin⟩ := hK_compact.exists_isMinOn hK_nonempty hcont
-  refine ⟨x, hxK.1, fun y hy => ?_⟩
-  by_cases hle : objective a b y ≤ objective a b x₀
-  · exact hmin ⟨hy, hbound y hle⟩
-  · have hxle : objective a b x ≤ objective a b x₀ := hmin ⟨hx₀, hbound x₀ le_rfl⟩
-    linarith
-
-private lemma candidate_of_minimizer {m n : ℕ} (E : Matrix (Fin m) (Fin n) ℝ) (f : Fin m → ℝ)
-    (a b x : Fin n → ℝ) (ha : ∀ i, 0 < a i)
-    (hmin : Feasible E f x ∧ ∀ y, Feasible E f y → objective a b x ≤ objective a b y) :
-    Candidate E f a b x := by
-  refine ⟨hmin.1, fun v hv0 hsupp => ?_⟩
-  by_contra hL
-  let M : ℝ := 1 + ∑ i, if x i = 0 then 0 else |v i| / x i
-  have hM_ge1 : 1 ≤ M := by
-    have hsum : 0 ≤ ∑ i, if x i = 0 then 0 else |v i| / x i := by
-      refine Finset.sum_nonneg fun i _ => ?_
-      split_ifs with hxi
-      · exact le_rfl
-      · exact div_nonneg (abs_nonneg _) (hmin.1.2 i)
-    linarith
-  have hM_pos : 0 < M := by linarith
-  have hstep_le : ∀ i, |v i| ≤ M * x i := by
-    intro i
-    by_cases hxi : x i = 0
-    · rw [hsupp i hxi, hxi, abs_zero, mul_zero]
-    · have hxpos : 0 < x i := lt_of_le_of_ne (hmin.1.2 i) (Ne.symm hxi)
-      have hterm : (if x i = 0 then 0 else |v i| / x i) ≤
-          ∑ j, if x j = 0 then 0 else |v j| / x j :=
-        Finset.single_le_sum (f := fun j => if x j = 0 then 0 else |v j| / x j) (fun j _ => by
-          split_ifs
-          · exact le_rfl
-          · exact div_nonneg (abs_nonneg _) (hmin.1.2 j)) (Finset.mem_univ i)
-      rw [if_neg hxi] at hterm
-      have hdiv : |v i| / x i ≤ M := by linarith
-      exact (div_le_iff₀ hxpos).mp hdiv
-  let L : ℝ := linearChange a b x v
-  let Q : ℝ := ∑ i, a i * (v i) ^ 2
-  have hQ : 0 ≤ Q := Finset.sum_nonneg fun i _ => mul_nonneg (ha i).le (sq_nonneg _)
-  let D : ℝ := M * |L| + 2 * Q + 1
-  have hD_pos : 0 < D := by positivity
-  let t : ℝ := -L / D
-  have ht_abs : |t| * M ≤ 1 := by
-    rw [show t = -L / D from rfl, abs_div, abs_neg]
-    have h1 : |L| * M ≤ D := by
-      dsimp only [D]
-      nlinarith [abs_nonneg L]
-    rw [div_mul_eq_mul_div, abs_of_pos hD_pos, div_le_one hD_pos]
-    exact h1
-  let y : Fin n → ℝ := x + t • v
-  have hy_feas : Feasible E f y := by
-    refine ⟨?_, fun i => ?_⟩
-    · change E.mulVec (x + t • v) = f
-      rw [Matrix.mulVec_add, Matrix.mulVec_smul, hmin.1.1, hv0, smul_zero, add_zero]
-    · change 0 ≤ x i + t * v i
-      have htv : |t * v i| ≤ x i := by
-        rw [abs_mul]
-        calc |t| * |v i| ≤ |t| * (M * x i) := mul_le_mul_of_nonneg_left (hstep_le i) (abs_nonneg t)
-          _ = (|t| * M) * x i := by ring
-          _ ≤ 1 * x i := mul_le_mul_of_nonneg_right ht_abs (hmin.1.2 i)
-          _ = x i := one_mul _
-      linarith [neg_abs_le (t * v i)]
-  have hobj_ge : 0 ≤ objective a b y - objective a b x := sub_nonneg.mpr (hmin.2 y hy_feas)
-  have hdiff : objective a b y - objective a b x = t * L + t ^ 2 * Q := by
-    rw [objective_sub_eq]
-    have hyx : y - x = t • v := add_sub_cancel_left x (t • v)
-    rw [hyx]
-    have hyi : ∀ i, y i - x i = t * v i := fun i => by dsimp only [y]; simp
-    simp only [L, Q, linearChange, Pi.smul_apply, smul_eq_mul, Finset.mul_sum, hyi]
-    congr 1
-    · refine Finset.sum_congr rfl fun i _ => ?_; ring
-    · refine Finset.sum_congr rfl fun i _ => ?_; ring
-  have hneg_diff : t * L + t ^ 2 * Q < 0 := by
-    have heq : t * L + t ^ 2 * Q = (L ^ 2 / D ^ 2) * (Q - D) := by
-      dsimp only [t]
-      field_simp [hD_pos.ne']
-      ring
-    rw [heq]
-    have hL2 : 0 < L ^ 2 / D ^ 2 := div_pos (sq_pos_of_ne_zero hL) (sq_pos_of_ne_zero hD_pos.ne')
-    have hQD : Q - D < 0 := by
-      dsimp only [D]
-      nlinarith [mul_nonneg hM_pos.le (abs_nonneg L)]
-    exact mul_neg_of_pos_of_neg hL2 hQD
-  linarith
-
-private lemma candidate_inj_supp {m n : ℕ} (E : Matrix (Fin m) (Fin n) ℝ) (f : Fin m → ℝ)
-    (a b : Fin n → ℝ) (ha : ∀ i, 0 < a i) :
-    Set.InjOn (fun x : Fin n → ℝ => Finset.univ.filter fun i => x i ≠ 0)
-      {x | Candidate E f a b x} := by
-  intro x hx y hy hsupp
-  let v : Fin n → ℝ := x - y
-  have hv0 : E.mulVec v = 0 := by
-    dsimp only [v]
+theorem Y351318_uniq {m n : ℕ} (E : Matrix (Fin m) (Fin n) ℝ) (f : Fin m → ℝ)
+    (a b : Fin n → ℝ) (ha : ∀ i, 0 < a i) (x y : Fin n → ℝ)
+    (hx : OMA.S_mo_351318.Candidate E f a b x) (hy : OMA.S_mo_351318.Candidate E f a b y)
+    (hz : ∀ i, x i = 0 ↔ y i = 0) : x = y := by
+  have hv : E.mulVec (y - x) = 0 := by
     rw [Matrix.mulVec_sub, hx.1.1, hy.1.1, sub_self]
-  have hvx : ∀ i, x i = 0 → v i = 0 := by
-    intro i hxi
-    have hyi : y i = 0 := by
-      have h := Finset.ext_iff.mp hsupp i
-      simpa [hxi] using h
-    simp [v, hxi, hyi]
-  have hvy : ∀ i, y i = 0 → v i = 0 := by
-    intro i hyi
-    have hxi : x i = 0 := by
-      have h := Finset.ext_iff.mp hsupp i
-      simpa [hyi] using h
-    simp [v, hxi, hyi]
-  have hLx : linearChange a b x v = 0 := hx.2 v hv0 hvx
-  have hLy : linearChange a b y v = 0 := hy.2 v hv0 hvy
-  have hdiff : ∑ i, 2 * a i * (x i - y i) ^ 2 = 0 := by
-    calc ∑ i, 2 * a i * (x i - y i) ^ 2
-        = linearChange a b x v - linearChange a b y v := by
-            simp only [linearChange, v, Pi.sub_apply, ← Finset.sum_sub_distrib]
-            refine Finset.sum_congr rfl fun i _ => ?_
-            ring
-      _ = 0 := by rw [hLx, hLy, sub_zero]
-  have hzero : ∀ i ∈ Finset.univ, 2 * a i * (x i - y i) ^ 2 = 0 :=
-    (Finset.sum_eq_zero_iff_of_nonneg (fun i _ =>
-      mul_nonneg (mul_nonneg (by norm_num) (ha i).le) (sq_nonneg _))).mp hdiff
-  ext i
-  have hi := hzero i (Finset.mem_univ i)
-  rcases mul_eq_zero.mp hi with h2a | hsq
-  · exfalso; linarith [ha i]
-  · exact sub_eq_zero.mp (sq_eq_zero_iff.mp hsq)
+  have h1 := hx.2 (y - x) hv (fun i hi => by simp [hi, (hz i).1 hi])
+  have h2 := hy.2 (y - x) hv (fun i hi => by simp [hi, (hz i).2 hi])
+  have h3 : ∑ i, a i * (y - x) i ^ 2 = 0 := by
+    unfold OMA.S_mo_351318.linearChange at h1 h2
+    have : ∑ i, a i * (y - x) i ^ 2 = (∑ i, 2 * (a i * y i - b i) * (y - x) i -
+        ∑ i, 2 * (a i * x i - b i) * (y - x) i) / 2 := by
+      rw [← Finset.sum_sub_distrib, Finset.sum_div]
+      apply Finset.sum_congr rfl
+      intro i _
+      simp only [Pi.sub_apply]
+      ring
+    rw [this, h1, h2]; simp
+  rw [Finset.sum_eq_zero_iff_of_nonneg (fun i _ => mul_nonneg (ha i).le (sq_nonneg _))] at h3
+  funext i
+  have := h3 i (Finset.mem_univ i)
+  rcases mul_eq_zero.1 this with h | h
+  · exact absurd h (ha i).ne'
+  · have : (y - x) i = 0 := pow_eq_zero_iff (two_ne_zero) |>.1 h
+    simp only [Pi.sub_apply] at this
+    linarith
 
-private lemma main_proof : type_of% @OMA.S_mo_351318.main := by
-  intro m n E f a b ha hfeas
-  obtain ⟨x₀, hx₀_feas, hx₀_min⟩ := exists_feasible_minimizer E f a b ha hfeas
-  have hx₀_cand : Candidate E f a b x₀ := candidate_of_minimizer E f a b x₀ ha ⟨hx₀_feas, hx₀_min⟩
-  have hfin : {x | Candidate E f a b x}.Finite :=
-    Set.Finite.of_finite_image (Set.toFinite _) (candidate_inj_supp E f a b ha)
-  refine ⟨⟨x₀, hx₀_cand⟩, hfin, fun x => ?_⟩
-  constructor
-  · intro hx
-    exact ⟨candidate_of_minimizer E f a b x ha hx, fun y hy => hx.2 y hy.1⟩
-  · intro hx
-    refine ⟨hx.1.1, fun y hy => ?_⟩
-    exact le_trans (hx.2 x₀ hx₀_cand) (hx₀_min y hy)
+theorem Y351318_fin {m n : ℕ} (E : Matrix (Fin m) (Fin n) ℝ) (f : Fin m → ℝ)
+    (a b : Fin n → ℝ) (ha : ∀ i, 0 < a i) :
+    {x | OMA.S_mo_351318.Candidate E f a b x}.Finite := by
+  classical
+  apply Set.Finite.of_finite_image (f := fun x : Fin n → ℝ => Finset.univ.filter (fun i => x i = 0))
+  · exact Set.toFinite _
+  · intro x hx y hy hxy
+    apply Y351318_uniq E f a b ha x y hx hy
+    intro i
+    have := congrArg (fun s : Finset (Fin n) => i ∈ s) hxy
+    simpa using this
 
-end OMA.S_mo_351318_proof
+theorem Y351318_cand {m n : ℕ} (E : Matrix (Fin m) (Fin n) ℝ) (f : Fin m → ℝ)
+    (a b : Fin n → ℝ) (x : Fin n → ℝ) (hx : OMA.S_mo_351318.Feasible E f x)
+    (hmin : ∀ y, OMA.S_mo_351318.Feasible E f y →
+      OMA.S_mo_351318.objective a b x ≤ OMA.S_mo_351318.objective a b y) :
+    OMA.S_mo_351318.Candidate E f a b x := by
+  refine ⟨hx, ?_⟩
+  intro v hv hsupp
+  have hev : ∀ᶠ t in nhds (0 : ℝ), ∀ i, 0 ≤ x i + t * v i := by
+    rw [Filter.eventually_all]
+    intro i
+    by_cases h0 : x i = 0
+    · exact Filter.Eventually.of_forall (fun t => by rw [h0, hsupp i h0]; simp)
+    · have hpos : 0 < x i + 0 * v i := by
+        have := lt_of_le_of_ne (hx.2 i) (Ne.symm h0); simpa using this
+      have hc : Continuous (fun t : ℝ => x i + t * v i) := by fun_prop
+      exact ((hc.tendsto 0).eventually_const_lt hpos).mono (fun t ht => ht.le)
+  have hloc : IsLocalMin (fun t : ℝ => OMA.S_mo_351318.objective a b (x + t • v)) 0 := by
+    apply hev.mono
+    intro t ht
+    simp only [zero_smul, add_zero]
+    apply hmin
+    refine ⟨?_, ?_⟩
+    · rw [Matrix.mulVec_add, Matrix.mulVec_smul, hv, smul_zero, add_zero, hx.1]
+    · intro i
+      simpa using ht i
+  have hd : HasDerivAt (fun t : ℝ => OMA.S_mo_351318.objective a b (x + t • v))
+      (OMA.S_mo_351318.linearChange a b x v) 0 := by
+    have hfun : (fun t : ℝ => OMA.S_mo_351318.objective a b (x + t • v)) =
+        fun t => OMA.S_mo_351318.objective a b x + t * OMA.S_mo_351318.linearChange a b x v +
+          t ^ 2 * ∑ i, a i * v i ^ 2 := by
+      funext t; exact Y351318_exp a b x v t
+    rw [hfun]
+    have := (((hasDerivAt_id (0 : ℝ)).mul_const (OMA.S_mo_351318.linearChange a b x v)).const_add
+      (OMA.S_mo_351318.objective a b x)).add
+      ((hasDerivAt_pow 2 (0 : ℝ)).mul_const (∑ i, a i * v i ^ 2))
+    exact this.congr_deriv (by simp)
+  exact hloc.hasDerivAt_eq_zero hd
 
-open OMA.S_mo_351318_proof in
-theorem OMA.solution : type_of% @OMA.S_mo_351318.main := main_proof
+theorem Y351318_bound (A B M y : ℝ) (hA : 0 < A) (hM : 0 ≤ M)
+    (h : A * y ^ 2 - 2 * B * y ≤ M) : |y| ≤ 1 + (2 * |B| + M) / A := by
+  set c := (2 * |B| + M) / A with hc
+  have hAc : A * c = 2 * |B| + M := by rw [hc]; field_simp
+  have hc0 : 0 ≤ c := by positivity
+  by_contra hlt
+  push Not at hlt
+  have hy2 : y ^ 2 = |y| ^ 2 := (sq_abs y).symm
+  have hBy : 2 * B * y ≤ 2 * |B| * |y| := by
+    have := le_abs_self (B * y); rw [abs_mul] at this; linarith
+  have hy1 : 1 < |y| := by linarith
+  have h4 : A * |y| * (1 + c) < A * |y| * |y| := by
+    apply mul_lt_mul_of_pos_left hlt; positivity
+  nlinarith [mul_nonneg hM (sub_nonneg.2 hy1.le), mul_pos hA (lt_trans zero_lt_one hy1)]
+
+theorem Y351318_exists {m n : ℕ} (E : Matrix (Fin m) (Fin n) ℝ) (f : Fin m → ℝ)
+    (a b : Fin n → ℝ) (ha : ∀ i, 0 < a i) (x0 : Fin n → ℝ)
+    (hx0 : OMA.S_mo_351318.Feasible E f x0) :
+    ∃ x, OMA.S_mo_351318.Feasible E f x ∧ ∀ y, OMA.S_mo_351318.Feasible E f y →
+      OMA.S_mo_351318.objective a b x ≤ OMA.S_mo_351318.objective a b y := by
+  set C := OMA.S_mo_351318.objective a b x0
+  set K : Set (Fin n → ℝ) := {y | OMA.S_mo_351318.Feasible E f y ∧
+    OMA.S_mo_351318.objective a b y ≤ C}
+  have hcont : Continuous (fun y : Fin n → ℝ => OMA.S_mo_351318.objective a b y) := by
+    unfold OMA.S_mo_351318.objective; fun_prop
+  have hclosed : IsClosed K := by
+    apply IsClosed.inter
+    · apply IsClosed.inter
+      · apply isClosed_eq _ continuous_const
+        exact (Matrix.mulVecLin E).continuous_of_finiteDimensional
+      · show IsClosed {y : Fin n → ℝ | ∀ i, 0 ≤ y i}
+        rw [Set.setOf_forall]
+        exact isClosed_iInter (fun i => isClosed_le continuous_const (continuous_apply i))
+    · exact isClosed_le hcont continuous_const
+  set D := ∑ i, b i ^ 2 / a i
+  set M := |C + D|
+  set R := ∑ i, (1 + (2 * |b i| + M) / a i)
+  have hbdd : Bornology.IsBounded K := by
+    rw [Metric.isBounded_iff_subset_closedBall 0]
+    refine ⟨R, ?_⟩
+    intro y hy
+    have hR0 : ∀ i, 0 ≤ 1 + (2 * |b i| + M) / a i := fun i => by
+      have := ha i; positivity
+    rw [mem_closedBall_zero_iff, pi_norm_le_iff_of_nonneg (Finset.sum_nonneg (fun i _ => hR0 i))]
+    intro i
+    rw [Real.norm_eq_abs]
+    have hu : ∀ j, 0 ≤ a j * y j ^ 2 - 2 * b j * y j + b j ^ 2 / a j := by
+      intro j
+      have := ha j
+      have : a j * y j ^ 2 - 2 * b j * y j + b j ^ 2 / a j = a j * (y j - b j / a j) ^ 2 := by
+        field_simp; ring
+      rw [this]; positivity
+    have hsum : ∑ j, (a j * y j ^ 2 - 2 * b j * y j + b j ^ 2 / a j) ≤ C + D := by
+      rw [Finset.sum_add_distrib]
+      have := hy.2
+      unfold OMA.S_mo_351318.objective at this
+      linarith
+    have hi := Finset.single_le_sum (fun j _ => hu j) (Finset.mem_univ i) |>.trans hsum
+    have hbi : 0 ≤ b i ^ 2 / a i := by have := ha i; positivity
+    have h5 : a i * y i ^ 2 - 2 * b i * y i ≤ M := by
+      have := le_abs_self (C + D); linarith
+    have := Y351318_bound (a i) (b i) M (y i) (ha i) (abs_nonneg _) h5
+    exact this.trans (Finset.single_le_sum (fun j _ => hR0 j) (Finset.mem_univ i))
+  have hK : IsCompact K := Metric.isCompact_of_isClosed_isBounded hclosed hbdd
+  obtain ⟨x, hxK, hxmin⟩ := hK.exists_isMinOn ⟨x0, hx0, le_refl _⟩ hcont.continuousOn
+  refine ⟨x, hxK.1, ?_⟩
+  intro y hy
+  by_cases hyC : OMA.S_mo_351318.objective a b y ≤ C
+  · exact hxmin ⟨hy, hyC⟩
+  · push Not at hyC
+    exact le_trans hxK.2 hyC.le
+
+theorem OMA.solution : type_of% @OMA.S_mo_351318.main := by
+  intro m n E f a b ha ⟨x0, hx0⟩
+  obtain ⟨xs, hxs, hmin⟩ := Y351318_exists E f a b ha x0 hx0
+  have hcand := Y351318_cand E f a b xs hxs hmin
+  refine ⟨⟨xs, hcand⟩, Y351318_fin E f a b ha, fun x => ⟨?_, ?_⟩⟩
+  · rintro ⟨hf, hm⟩
+    exact ⟨Y351318_cand E f a b x hf hm, fun y hy => hm y hy.1⟩
+  · rintro ⟨hc, hm⟩
+    exact ⟨hc.1, fun y hy => (hm xs hcand).trans (hmin y hy)⟩

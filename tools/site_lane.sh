@@ -9,7 +9,8 @@
 #   site_lane.sh      for SITE_LANE_MINUTES (200), then stops (the lane's run starts the lane's next run)
 # Why it stopped, written to the file SITE_LANE_END_FILE names (if set) for the workflow: "time" (its time ran out: the
 # run starts the lane's next run), "short" (the queue stayed short: the batch loop's next run starts the lane again) or
-# "halted" (receipt numbers reused). Nothing else changes with it.
+# "halted" (receipt numbers reused) or "config" (SITE_NO_LOCAL_LEAN=1 without the checking server in land mode: exit 9).
+# Nothing else changes with it.
 # Each turn: the queue's length (GET /api/queue, counts.queued); below SITE_LANE_MIN_QUEUED (500) the lane waits
 # SITE_LANE_IDLE_SECONDS (300) and looks again, and once it has stayed below for SITE_LANE_IDLE_EXIT_MINUTES (30) it
 # stops (the shards' claims are enough then, and the runner is freed). Otherwise one claim, with:
@@ -64,11 +65,17 @@ while (( $(date +%s) < end )); do
   claims=$(( claims + 1 ))
   rm -rf "$BC.site"; BC="$BC.site" SITE_DEADLINE=$(( end + after )) bash "$ROOT/tools/site_batch.sh" 2> "$BC.site.log"; src=$?
   cat "$BC.site.log" >&2
-  n=$(grep -oE 'claim c[0-9]+: [0-9]+ files, [0-9]+ landed' "$BC.site.log" | tail -1 | awk '{ print $(NF-1) }')
+  # (the claim's own log lines only, whole lines: "HH:MM:SS <message>"; a file's or the checking server's text appears
+  # inside other lines, never as one of these)
+  n=$(grep -oxE '[0-9]{2}:[0-9]{2}:[0-9]{2} claim c[0-9]+: [0-9]+ files, [0-9]+ landed' "$BC.site.log" | tail -1 | awk '{ print $(NF-1) }')
   [[ $n =~ ^[0-9]+$ ]] && landed=$(( landed + n ))
   if (( src == 5 )); then
     echo "::error title=Site queue halted::site_batch.sh: $(grep -m1 'receipt numbers are reused' "$BC.site.log" | cut -c1-300)"
     log "receipt numbers reused: the lane stops"; why=halted; break
+  fi
+  if (( src == 9 )); then   # (SITE_NO_LOCAL_LEAN=1 without the checking server in land mode: nothing can be checked)
+    echo "::error title=Site lane stopped::site_batch.sh: $(grep -m1 'SITE_NO_LOCAL_LEAN=1' "$BC.site.log" | cut -c1-300)"
+    log "SITE_NO_LOCAL_LEAN=1 without the checking server in land mode: the lane stops"; why=config; break
   fi
   # nothing reached a check (all decided or deferred first): the next claim at once, up to SITE_LANE_EMPTY_CLAIMS (20)
   # in a row (then a pause: the queue's claimable head is all deferred for now)
@@ -77,7 +84,7 @@ while (( $(date +%s) < end )); do
     log "$empty claims in a row with nothing to check: again in ${idle}s"; empty=0; sleep "$idle"; continue
   fi
   empty=0
-  if grep -qE "the site is not live|the site's queue is empty|nothing claimed" "$BC.site.log"; then
+  if grep -qxE "[0-9]{2}:[0-9]{2}:[0-9]{2} (the site is not live: nothing to take|the site's queue is empty|the run's deadline is too near for a claim's checks: nothing claimed|the checking server[^:]*: nothing claimed)" "$BC.site.log"; then
     log "nothing to claim now: again in ${idle}s"; sleep "$idle"
   elif (( src != 0 )); then
     (( src == 4 )) && list_at=0   # the open batches could not be read: listed again before the next claim

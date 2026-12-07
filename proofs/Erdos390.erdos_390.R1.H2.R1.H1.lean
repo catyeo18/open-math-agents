@@ -1,44 +1,41 @@
 import OMAReductions.R_Erdos390_erdos_390_R1_H2_R1
+import Mathlib
 
-open Filter Asymptotics Topology
+namespace E390H1
 
-theorem OMA.solution :
-    OMA.R_Erdos390_erdos_390_R1_H2_R1.H1 := by
-  intro hcore
-  let u : ℕ → ℝ := fun n => ((Erdos390.f n : ℝ) - 2 * n) / ((n : ℝ) / Real.log n)
-  have hcauchy : CauchySeq u := by
-    rw [Metric.cauchySeq_iff]
+lemma key (A B j k m ε : ℝ) (hj : 0 < j) (hk : 0 < k) (hm : 0 < m) (hmε : 1 / m < ε)
+    (h : m * |A * k - B * j| ≤ j * k) : |B / k - A / j| < ε := by
+  have hjk : 0 < j * k := mul_pos hj hk
+  have e : B / k - A / j = -(A * k - B * j) / (j * k) := by
+    field_simp
+    try ring
+  rw [e, abs_div, abs_neg, abs_of_pos hjk, div_lt_iff₀ hjk]
+  have h1 : |A * k - B * j| ≤ j * k / m := by
+    rw [le_div_iff₀ hm]
+    linarith
+  have h2 : j * k / m < ε * (j * k) := by
+    rw [div_eq_mul_one_div]
+    rw [mul_comm ε]
+    exact mul_lt_mul_of_pos_left hmε hjk
+  linarith
+
+end E390H1
+
+open E390H1 in
+theorem OMA.solution : OMA.R_Erdos390_erdos_390_R1_H2_R1.H1 := by
+  intro hyp
+  have hc : CauchySeq (fun n : ℕ => ((Erdos390.f n : ℝ) - 2 * n) / ((n : ℝ) / Real.log n)) := by
+    rw [Metric.cauchySeq_iff']
     intro ε hε
-    obtain ⟨m0, hm0⟩ := exists_nat_gt (1 / ε)
-    set m : ℕ := max m0 1
-    have hm1 : 1 ≤ m := le_max_right _ _
-    have hm_pos : (0 : ℝ) < (m : ℝ) := by exact_mod_cast (by omega : 0 < m)
-    obtain ⟨N, hN2, hN⟩ := hcore m hm1
-    have hstep : ∀ j k : ℕ, N ≤ j → j ≤ k → dist (u j) (u k) ≤ 1 / (m : ℝ) := by
-      intro j k hj hjk
-      have hj_pos : (0 : ℝ) < (j : ℝ) := by exact_mod_cast (by omega : 0 < j)
-      have hk_pos : (0 : ℝ) < (k : ℝ) := by exact_mod_cast (by omega : 0 < k)
-      have hlogj : Real.log (j : ℝ) ≠ 0 := (Real.log_pos (by exact_mod_cast (by omega : 1 < j))).ne'
-      have hlogk : Real.log (k : ℝ) ≠ 0 := (Real.log_pos (by exact_mod_cast (by omega : 1 < k))).ne'
-      have hjk_pos : (0 : ℝ) < (j : ℝ) * (k : ℝ) := mul_pos hj_pos hk_pos
-      have hbound := hN j k hj hjk
-      rw [Real.dist_eq]
-      have heq : u j - u k =
-          ((((Erdos390.f j : ℝ) - 2 * (j : ℝ)) * Real.log (j : ℝ)) * (k : ℝ) -
-            (((Erdos390.f k : ℝ) - 2 * (k : ℝ)) * Real.log (k : ℝ)) * (j : ℝ)) /
-          ((j : ℝ) * (k : ℝ)) := by
-        dsimp only [u]
-        field_simp [hj_pos.ne', hk_pos.ne', hlogj, hlogk]
-      rw [heq, abs_div, abs_of_pos hjk_pos, div_le_div_iff₀ hjk_pos hm_pos]
-      linarith
-    refine ⟨N, fun j hj k hk => ?_⟩
-    have hlt : 1 / (m : ℝ) < ε := by
-      rw [div_lt_iff₀ hm_pos]
-      have hm0' : 1 / ε < (m : ℝ) := lt_of_lt_of_le hm0 (by exact_mod_cast le_max_left m0 1)
-      have := (div_lt_iff₀ hε).mp hm0'
-      linarith
-    rcases le_total j k with hjk | hkj
-    · exact lt_of_le_of_lt (hstep j k hj hjk) hlt
-    · rw [dist_comm]
-      exact lt_of_le_of_lt (hstep k j hk hkj) hlt
-  exact cauchySeq_tendsto_of_complete hcauchy
+    obtain ⟨k, hk⟩ := exists_nat_one_div_lt hε
+    obtain ⟨N, hN2, hN⟩ := hyp (k + 1) (by omega)
+    refine ⟨N, fun n hn => ?_⟩
+    have h := hN N n le_rfl hn
+    push_cast at h
+    try dsimp only
+    rw [Real.dist_eq, div_div_eq_mul_div, div_div_eq_mul_div]
+    have hN0 : (0 : ℝ) < N := by exact_mod_cast (by omega : 0 < N)
+    have hn0 : (0 : ℝ) < n := by exact_mod_cast (by omega : 0 < n)
+    exact key _ _ (N : ℝ) (n : ℝ) ((k : ℝ) + 1) ε hN0 hn0 (by positivity) hk h
+  obtain ⟨L, hL⟩ := cauchySeq_tendsto_of_complete hc
+  exact ⟨L, hL⟩

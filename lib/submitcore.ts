@@ -813,6 +813,9 @@ export type QueueFile = {
   /** (a claim's answer) the times its check ended with no verdict (a runner failure) and it went back without spending
    * an attempt (sub_slow.f): tools/site_batch.sh does so at most SITE_RUNNER_FAULTS times */
   runnerFaults?: number;
+  /** (a claim's answer) its stored needsLocal mark (sub_needs_local): it still needs a check with Lean on a runner;
+   * tools/site_batch.sh keeps the mark on any deferral of it unless it was checked in that claim */
+  needsLocal?: true;
 };
 /**
  * keep (defer only): a deferral that keeps the file's place although its push, with this file ALONE, failed
@@ -834,6 +837,10 @@ export type QueueResult = {
   runnerFault?: true;
   /** (defer only) it passed a check (alone or not) and only went back for another reason: its sub_slow counts cleared */
   slowPassed?: true;
+  /** (defer only) it must be checked with Lean on a runner, and the job that had it may not run Lean (SITE_NO_LOCAL_LEAN:
+   * a rented runner): recorded (sub_needs_local), so a claim with noLocal leaves its submission to a hosted runner; any
+   * later deferral without it clears the mark */
+  needsLocal?: true;
 };
 /** refused: the ledger refused the credit for good (unknown problem, bad reduction...: the errors tools/credit.sh treats
  * as final, tools/site_batch.sh credit_one): never sent again. owed: not recorded yet, sent again by the sweep. */
@@ -847,7 +854,7 @@ export interface QueueStore {
    * `receivedBefore`: for `leaseSeconds` they are this claim's. Two claims never get the same file. opts.main: the commit
    * of main the job fetched (filed early: lib/submitstore.ts PREREQ_HOLD_MAX_HOURS).
    */
-  claim(n: number, maxBytes: number, claim: string, leaseSeconds: number, now: Date, receivedBefore: string, opts?: { main?: string }): Promise<QueueFile[]>;
+  claim(n: number, maxBytes: number, claim: string, leaseSeconds: number, now: Date, receivedBefore: string, opts?: { main?: string; noLocal?: boolean; needsLocalOnly?: boolean }): Promise<QueueFile[]>;
   /**
    * Each file's outcome, only from the claim that holds it: landed, rejected, fault (back to the queue) and defer (back to
    * the queue, claimable from retryAt). A lapsed claim's landing is recognised on main by the claim that holds the file
@@ -937,6 +944,7 @@ export function parseResults(x: unknown): QueueResult[] {
         ...(o.slow === true ? { slow: true as const } : {}),
         ...(o.runnerFault === true ? { runnerFault: true as const } : {}),
         ...(o.slowPassed === true ? { slowPassed: true as const } : {}),
+        ...(o.needsLocal === true ? { needsLocal: true as const } : {}),
       });
     } else if (o.outcome === "rejected" || o.outcome === "fault") {
       out.push({ seq: o.seq as number, outcome: o.outcome, reason: String(o.reason ?? "").replace(/\s+/g, " ").slice(0, MAX_REASON) });

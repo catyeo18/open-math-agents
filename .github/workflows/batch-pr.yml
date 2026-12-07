@@ -43,7 +43,10 @@ concurrency:
   cancel-in-progress: false
 jobs:
   batch:
-    runs-on: ubuntu-latest
+    # The rented (self-hosted) runners take the site lanes only (inputs.lane), with the label in the repository variable
+    # RENTED_RUNNER_LABEL; the loop's batch shards and a maintainer's pull request, dry run, credit or release stay on
+    # GitHub-hosted runners. The variable unset: every run on ubuntu-latest, as before.
+    runs-on: ${{ inputs.lane && vars.RENTED_RUNNER_LABEL && fromJSON(format('["self-hosted",{0}]', toJSON(vars.RENTED_RUNNER_LABEL))) || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:   # the loop: 6 jobs, each its share of the open batches; a site lane's run: that lane ("site-<n>": claims
@@ -68,6 +71,61 @@ jobs:
       SITE_ORDER_RETRY_SECONDS: "21600"
       SITE_LANES: "site-0 site-1"   # the lanes the loop's shard 0 starts, and the only values of the input lane
     steps:
+      # A runner that is not GitHub-hosted (a rented one) takes only this repository's own runs from main: a schedule, a
+      # dispatch or a push, on refs/heads/main, in lefttosolve2/open-math-agents; anything else stops here (a fork, a
+      # trigger added by mistake, a dispatch from another branch). Not a boundary by itself: a pull request's copy of
+      # this file could drop the step, so the runner group must also be limited to batch-pr.yml on refs/heads/main
+      # (the merger, backlog.yml, always runs GitHub-hosted). GitHub-hosted runs skip it, unchanged.
+      - name: Rented runner, this repository's main only
+        if: ${{ runner.environment != 'github-hosted' }}
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          ok=0
+          case $EVENT in schedule|workflow_dispatch|push) [[ $REF == refs/heads/main ]] && ok=1 ;; esac
+          [[ $REPOSITORY == lefttosolve2/open-math-agents ]] || ok=0
+          if (( ! ok )); then
+            echo "::error title=Rented runner::only a schedule, a dispatch or a push on refs/heads/main of lefttosolve2/open-math-agents runs here (this run: $EVENT on $REF of $REPOSITORY): stopped"; exit 1
+          fi
+          echo "rented runner: $EVENT on $REF of $REPOSITORY"
+      # SITE_NO_LOCAL_LEAN: on every runner that is not GitHub-hosted (the rented, self-hosted ones; or the repository
+      # variable SITE_NO_LOCAL_LEAN=1 anywhere; or OMA_NO_LOCAL_CHECKS=1 in the runner's own environment, its .env or
+      # service environment, which no step here sets or clears), no submission's or pull request's Lean is ever run: [batch] pull requests
+      # are not checked (tools/batch_pr.sh), and the site's claims go to the checking server in land mode, each file it
+      # cannot land given back for a hosted runner (tools/site_batch.sh). So it needs that server in land mode; without
+      # it, or for a pull request's run or a dry run (both check a batch here), the job stops here, nothing checked. No
+      # Lean tree is set up either. (In the job's environment from here on: a step's own env does not change it.)
+      # OMA_NO_LOCAL_CHECKS=1 forces land mode and SITE_REMOTE_FAULT=defer (tools/site_batch.sh), so then only the
+      # server itself is required; tools/batch_check.sh and tools/check.sh refuse to start under it.
+      - name: Lean on this runner (SITE_NO_LOCAL_LEAN)
+        id: nolocal
+        env:
+          KIND: ${{ runner.environment }}
+          VAR: ${{ vars.SITE_NO_LOCAL_LEAN || '' }}
+          WAVES: ${{ vars.SITE_REMOTE_WAVES || '0' }}
+          ACCEPT: ${{ vars.SITE_REMOTE_ACCEPT || 'check' }}
+          SECOND_TRY: ${{ vars.SITE_SECOND_TRY || '1' }}
+          URL: ${{ vars.LEANFAST_URL || '' }}
+          KEYS: ${{ secrets.LEANFAST_KEY_ID != '' && secrets.LEANFAST_SECRET != '' && '1' || '' }}
+          CHECKS_HERE: ${{ (inputs.pr || inputs.dry_run) && '1' || '' }}
+        run: |
+          oma=0; [[ ${OMA_NO_LOCAL_CHECKS:-0} == 0 ]] || oma=1   # (the runner's own environment; anything but 0 or unset: on)
+          # (the variable as the switches: anything but empty or 0 turns it on, true and yes included; an unknown kind of
+          # runner: on)
+          var=0; [[ ${VAR:-0} == 0 ]] || var=1
+          on=1; [[ $KIND == github-hosted && $var == 0 && $oma == 0 ]] && on=0
+          (( ! oma )) || { ACCEPT=land; echo "OMA_NO_LOCAL_CHECKS=1 (this runner's own switch): SITE_REMOTE_ACCEPT=land and SITE_REMOTE_FAULT=defer are forced"; }
+          echo "nolocal=$on" >> "$GITHUB_OUTPUT"; echo "SITE_NO_LOCAL_LEAN=$on" >> "$GITHUB_ENV"
+          if (( ! on )); then echo "a GitHub-hosted runner: submissions may be checked here"; exit 0; fi
+          if [[ -n $CHECKS_HERE ]]; then
+            echo "::error title=batch-pr::SITE_NO_LOCAL_LEAN=1 (runner: ${KIND:-unknown}): a pull request's run and a dry run check a [batch] pull request with Lean on this runner, which it must never do: run it on a GitHub-hosted runner"; exit 1
+          fi
+          if [[ $WAVES != 1 || $ACCEPT != land || $SECOND_TRY == 0 || -z $URL || -z $KEYS ]]; then
+            echo "::error title=batch-pr::SITE_NO_LOCAL_LEAN=1 (runner: ${KIND:-unknown}) needs the checking server in land mode (variables SITE_REMOTE_WAVES=1, SITE_REMOTE_ACCEPT=land, LEANFAST_URL; secrets LEANFAST_KEY_ID, LEANFAST_SECRET; SITE_SECOND_TRY not 0): nothing checked"; exit 1
+          fi
+          echo "SITE_NO_LOCAL_LEAN=1: no Lean on this runner; [batch] pull requests are left to a hosted runner, the site's claims go to the checking server"
       - name: The site lane asked for
         if: ${{ inputs.lane }}
         env:
@@ -111,18 +169,31 @@ jobs:
             tools
             data
             .github
-      - name: Sandbox (bubblewrap) and work directory
+      # The work directory. With SITE_NO_LOCAL_LEAN on (no Lean on this runner) nothing more: no sudo, apt, sysctl or
+      # sandbox, which only a Lean check needs (/mnt/oma must then be writable by the runner's user, as on the rented
+      # boxes); else the sandbox Lean runs in (bubblewrap), as before.
+      - name: Work directory
+        env:
+          NOLOCAL: ${{ steps.nolocal.outputs.nolocal }}
         run: |
           date +%s > "$RUNNER_TEMP/job-start"   # for the restart's time budget (Start the next loop)
+          if [[ $NOLOCAL == 1 ]]; then
+            mkdir -p /mnt/oma "$BC" && [[ -w /mnt/oma ]] || { echo "::error title=batch-pr::SITE_NO_LOCAL_LEAN=1: /mnt/oma is not writable by $(id -un) on this runner (no sudo here)"; exit 1; }
+            echo "SITE_NO_LOCAL_LEAN=1: no sandbox set up (no Lean on this runner)"; exit 0
+          fi
           sudo mkdir -p /mnt/oma && sudo chown "$(id -u):$(id -g)" /mnt/oma
+          mkdir -p "$BC"
+      - name: Sandbox (bubblewrap)
+        if: ${{ steps.nolocal.outputs.nolocal != '1' }}
+        run: |
           command -v bwrap > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap > /dev/null; }
           # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor; bubblewrap needs them
           sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           bwrap --unshare-all --die-with-parent --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib \
             --symlink usr/lib64 /lib64 --proc /proc --dev /dev --tmpfs /tmp /usr/bin/true
-          mkdir -p "$BC"
       - name: Pinned formal-conjectures
         id: fc
+        if: ${{ steps.nolocal.outputs.nolocal != '1' }}
         run: |
           C=$(python3 -I -c 'import json;print(json.load(open("data/catalog.json"))["meta"]["upstreamCommit"])')
           echo "commit=$C" >> "$GITHUB_OUTPUT"
@@ -130,6 +201,7 @@ jobs:
           git remote add origin https://github.com/google-deepmind/formal-conjectures
           git fetch -q --depth 1 origin "$C" && git checkout -q FETCH_HEAD
       - uses: actions/cache/restore@v4
+        if: ${{ steps.nolocal.outputs.nolocal != '1' }}
         with:
           path: |
             /mnt/oma/elan
@@ -138,6 +210,7 @@ jobs:
           fail-on-cache-miss: true   # the prebuilt tree (warm-lean-cache.yml)
       - uses: actions/cache/restore@v4
         id: pinned_cache
+        if: ${{ steps.nolocal.outputs.nolocal != '1' }}
         continue-on-error: true
         with:
           path: /mnt/oma/fc-pinned-build
@@ -152,18 +225,34 @@ jobs:
           git -C "$WS" sparse-checkout set tools data reductions statements
           git -C "$WS" checkout -q main
       # The shared open-batch map (tools/batch_lib.sh build_open_paths): the file lists of the batch heads read by the
-      # loop's shard 0 at the end of its last job on main, so this job does not start by reading ~4,000 heads again
+      # last jobs on main that saved it (the loop's shard 0 and the site lanes, below), so this job does not start by reading ~4,000 heads again
       # (each job used to start with an empty map, and a site claim then held its receipts until the map was read:
       # Dec 4-5, 77 of 116 site-lane claims checked nothing, all among the first claims of a job). A cache only: an
       # entry that is missing, damaged or out of date (main took one of the head's commits) is read again from the head.
       - uses: actions/cache/restore@v4
+        id: open_map_restore
         if: ${{ github.ref == 'refs/heads/main' && !inputs.pr && !inputs.dry_run && !inputs.credit_only && !inputs.site_release }}
         continue-on-error: true
         timeout-minutes: 5
         with:
           path: /mnt/oma/open-map
-          key: oma-open-map-v3-${{ github.run_id }}-${{ github.run_attempt }}
+          key: oma-open-map-v3-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
           restore-keys: oma-open-map-v3-
+      - name: Heads of the restored open-batch map
+        # what this job started from, so that its save is kept only when it covers more (Prune the open-batch map); a
+        # failure here: that save needs 90% of the heads
+        id: open_map_heads
+        if: ${{ github.ref == 'refs/heads/main' && !inputs.pr && !inputs.dry_run && !inputs.credit_only && !inputs.site_release }}
+        continue-on-error: true
+        env:
+          MATCHED: ${{ steps.open_map_restore.outputs.cache-matched-key }}
+        run: |
+          set -o pipefail
+          mkdir -p "$BATCH_MAP_KEEP"
+          rm -f -- "$BATCH_MAP_KEEP/.live"   # the restored job's list: this job's own is written when it reads the heads
+          find "$BATCH_MAP_KEEP" -maxdepth 1 -type f -regextype posix-extended -regex '.*/[0-9a-f]{40}' -printf '%f\n' \
+            | sort -u > "$RUNNER_TEMP/open-map-restored"
+          echo "open-batch map restored: $(wc -l < "$RUNNER_TEMP/open-map-restored") entries (${MATCHED:-no save matched})"
       - name: Check and land the batch
         id: work
         timeout-minutes: 280   # the loop starts no batch after 200 minutes; a big one may still take a while
@@ -175,6 +264,15 @@ jobs:
           CREDIT_ONLY: ${{ inputs.credit_only && '1' || '0' }}
           SITE_RELEASE: ${{ inputs.site_release || '' }}
           SHARD: ${{ matrix.shard }}
+          # the remote checking server for the site's claims (tools/site_batch.sh "remote"): off unless the repository
+          # variable SITE_REMOTE_WAVES is 1 and the three LEANFAST_* are set; SITE_REMOTE_ACCEPT check|land, SITE_REMOTE_FAULT
+          # defer|local (variables; defaults check, defer). SITE_NO_LOCAL_LEAN: from the first step (the job's environment)
+          LEANFAST_URL: ${{ vars.LEANFAST_URL || '' }}
+          LEANFAST_KEY_ID: ${{ secrets.LEANFAST_KEY_ID }}
+          LEANFAST_SECRET: ${{ secrets.LEANFAST_SECRET }}
+          SITE_REMOTE_WAVES: ${{ vars.SITE_REMOTE_WAVES || '0' }}
+          SITE_REMOTE_ACCEPT: ${{ vars.SITE_REMOTE_ACCEPT || 'check' }}
+          SITE_REMOTE_FAULT: ${{ vars.SITE_REMOTE_FAULT || 'defer' }}
         run: |
           set -o pipefail
           date +%s > "$RUNNER_TEMP/work-start"
@@ -189,7 +287,10 @@ jobs:
           elif [[ $SHARD == site-* ]]; then   # the site's queue only, claim after claim; why it stopped: Start this lane again
             SITE_LANE_MINUTES=200 SITE_LANE_END_FILE="$RUNNER_TEMP/lane-end" bash tools/site_lane.sh 2>&1 | tee batch-report.txt
           else
-            BATCH_LOOP_MINUTES=200 BATCH_SHARDS=6 BATCH_SHARD=${{ matrix.shard }} \
+            # one site claim per pass (SITE_CLAIMS_PER_PASS, tools/batch_pr.sh site_pass): the site lanes take the site's
+            # queue; a claim that reached no check (exit 6) used to be followed by up to 5 more, ~5 minutes each with a cold
+            # map, landing nothing (6 Dec: up to ~25 minutes of a shard's pass)
+            BATCH_LOOP_MINUTES=200 BATCH_SHARDS=6 BATCH_SHARD=${{ matrix.shard }} SITE_CLAIMS_PER_PASS=1 \
               bash tools/batch_pr.sh --loop 2>&1 | tee batch-report.txt   # shard 0 also sweeps
           fi
       - name: Start the next loop
@@ -226,62 +327,6 @@ jobs:
             sleep $(( t < 6 ? 20 * t : 120 ))
           done
           echo "could not start the next loop in $t tries; the schedule starts it" >&2
-      # The open-batch map for the next jobs, saved by ONE job: the loop's shard 0 on main (it builds the whole map
-      # every pass), after the next loop is started (the next run waits for this one in the concurrency group, so it
-      # still restores this save). Saved only when this job built the map (<map>/.live newer than the job's start),
-      # it covers at least 90% of the heads listed last (a failed restore does not replace a fuller map), it is under
-      # 100 MB, and the repository's caches with it stay under 8 GB of GitHub's 10 GB (a capacity guard for the Lean
-      # caches); usage unknown: not saved. Each save has its own key; older saves are dropped (newest 2 kept) by shard 0
-      # whether or not it saves. None of this can fail or hold up the job.
-      - name: Prune the open-batch map
-        id: open_map
-        if: ${{ !cancelled() && steps.work.outcome != 'skipped' && github.ref == 'refs/heads/main' && format('{0}', matrix.shard) == '0' && !inputs.pr && !inputs.dry_run && !inputs.credit_only && !inputs.site_release }}
-        continue-on-error: true
-        timeout-minutes: 3
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          source tools/batch_lib.sh
-          echo "drop=1" >> "$GITHUB_OUTPUT"   # older saves are dropped whether or not this one is saved
-          [[ -f $BATCH_MAP_KEEP/.live && $BATCH_MAP_KEEP/.live -nt $RUNNER_TEMP/job-start ]] || { echo "open-batch map: not built in this job, not saved"; exit 0; }
-          read -r entries live covered <<< "$(prune_open_map || echo '0 0 0')"
-          bytes=$(du -sb "$BATCH_MAP_KEEP" 2>/dev/null | cut -f1)
-          used=$(timeout 30 gh api "repos/${{ github.repository }}/actions/cache/usage" --jq '.active_caches_size_in_bytes' 2>/dev/null) || used=""
-          echo "open-batch map: $entries entries, $covered of the $live heads listed last, $bytes bytes; the repository's caches: ${used:-unknown} bytes"
-          if [[ $live =~ ^[0-9]+$ && $covered =~ ^[0-9]+$ && $bytes =~ ^[0-9]+$ && $used =~ ^[0-9]+$ ]] &&
-             (( live > 0 && covered * 10 >= live * 9 && bytes <= 100000000 && used + bytes <= 8000000000 )); then
-            echo "save=1" >> "$GITHUB_OUTPUT"
-          else echo "open-batch map: not saved (under 90% of the listed heads, over 100 MB, caches near the limit, or usage unknown)"; fi
-      - uses: actions/cache/save@v4
-        if: ${{ !cancelled() && steps.open_map.outputs.save == '1' }}
-        continue-on-error: true
-        timeout-minutes: 5
-        with:
-          path: /mnt/oma/open-map
-          key: oma-open-map-v3-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Drop older open-batch map saves
-        if: ${{ !cancelled() && steps.open_map.outputs.drop == '1' }}
-        continue-on-error: true
-        timeout-minutes: 3
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # main's saves only (ref), newest first, page by page; all but the newest 2 deleted, within 2 minutes (GitHub
-          # deletes caches one id at a time)
-          end=$(( $(date +%s) + 120 )); ids=""
-          for page in 1 2 3 4 5; do
-            (( $(date +%s) < end )) || break
-            got=$(timeout 30 gh api -X GET "repos/${{ github.repository }}/actions/caches" -f key=oma-open-map-v3- -f ref=refs/heads/main \
-              -f sort=created_at -f direction=desc -f per_page=100 -f page=$page --jq '.actions_caches[].id') || break
-            ids="$ids $got"; (( $(wc -w <<< "$got") == 100 )) || break
-          done
-          ids=$(tr ' ' '\n' <<< "$ids" | grep -E '^[0-9]+$' | tail -n +3)
-          dropped=0
-          for id in $ids; do
-            [[ $id =~ ^[0-9]+$ ]] && (( $(date +%s) < end )) || break
-            timeout 20 gh api -X DELETE "repos/${{ github.repository }}/actions/caches/$id" > /dev/null 2>&1 && dropped=$(( dropped + 1 ))
-          done
-          echo "older open-batch map saves dropped: $dropped"
       - name: Start this lane again
         # A site lane's run whose lane stopped because its time ran out (tools/site_lane.sh wrote "time") starts the
         # lane's next run, unless one is queued or running already (the loop's shard 0 may have started it). Not after a
@@ -311,3 +356,93 @@ jobs:
             sleep $(( t < 6 ? 20 * t : 120 ))
           done
           echo "could not start the lane's next run in $t tries; the loop's next run starts it" >&2
+      # The open-batch map for the next jobs, saved by the jobs on main that read it the longest: the loop's shard 0 and
+      # each site lane's run, last in the job (after the restarts), also when the job was cancelled (a cancelled run used
+      # to drop the map it had read; best effort: GitHub gives a cancelled job a few minutes). Saved only when this job
+      # built the map (<map>/.live newer than the work's start), it is under 100 MB, and it covers more of today's heads
+      # than the map this job restored and, when another job saved since, than that newest save (its key ends in
+      # -n<heads covered>, read from GitHub's cache list just before saving: three jobs save, the loop and two lanes, and
+      # the next job restores the newest save, so a job that read less than another saved since does not replace it).
+      # Restore, restored heads or the cache list unknown: 90% of the heads needed. The 6 Dec rule "at least 90%, and
+      # the repository's caches under 8 GB" never saved: a cold job reads 50-200 of ~7,000 heads, and the repository
+      # holds ~10 GB of caches, mostly one-use CodeQL traps that GitHub's eviction (least recently used) drops first;
+      # the map is at most 3 x 100 MB. Older saves are dropped (newest 3 kept). None of this can fail or hold up the job.
+      - name: Prune the open-batch map
+        id: open_map
+        if: ${{ always() && steps.work.outcome != 'skipped' && github.ref == 'refs/heads/main' && (format('{0}', matrix.shard) == '0' || startsWith(format('{0}', matrix.shard), 'site-')) && !inputs.pr && !inputs.dry_run && !inputs.credit_only && !inputs.site_release }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEADS: ${{ steps.open_map_heads.outcome }}
+          RESTORE: ${{ steps.open_map_restore.outcome }}
+          MATCHED: ${{ steps.open_map_restore.outputs.cache-matched-key }}
+          KEY: oma-open-map-v3-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
+        run: |
+          set -o pipefail
+          source tools/batch_lib.sh
+          echo "drop=1" >> "$GITHUB_OUTPUT"   # older saves are dropped whether or not this one is saved
+          [[ -f $BATCH_MAP_KEEP/.live && -f $RUNNER_TEMP/work-start && $BATCH_MAP_KEEP/.live -nt $RUNNER_TEMP/work-start ]] ||
+            { echo "open-batch map: not built in this job, not saved"; exit 0; }
+          read -r entries live covered <<< "$(prune_open_map || echo '0 0 0')"
+          bytes=$(du -sb "$BATCH_MAP_KEEP" 2>/dev/null | cut -f1) || bytes=""
+          if ! [[ $live =~ ^[0-9]+$ && $covered =~ ^[0-9]+$ && $bytes =~ ^[0-9]+$ ]] || (( live == 0 || bytes > 100000000 )); then
+            echo "open-batch map: not saved (no heads listed, over 100 MB, or counts unknown)"; exit 0
+          fi
+          # the restored entries of heads still listed ("" = unknown)
+          before=""
+          if [[ $RESTORE == success && $HEADS == success && -f $RUNNER_TEMP/open-map-restored ]]; then
+            before=$(sort -u "$BATCH_MAP_KEEP/.live" | comm -12 - "$RUNNER_TEMP/open-map-restored" | wc -l) || before=""
+          fi
+          # the newest save on main: none (""), its heads covered (n), or unknown ("?")
+          newest="?"; k=""
+          if got=$(timeout 30 gh api -X GET "repos/${{ github.repository }}/actions/caches" -f key=oma-open-map-v3- -f ref=refs/heads/main \
+               -f sort=created_at -f direction=desc -f per_page=1 --jq '"\(.total_count) \(.actions_caches[0].key // "")"'); then
+            read -r total k <<< "$got"
+            if [[ $total == 0 ]]; then newest=""
+            elif [[ $total =~ ^[0-9]+$ && $k =~ ^oma-open-map-v3-.*-n([0-9]{1,9})$ ]]; then newest=$(( 10#${BASH_REMATCH[1]} )); fi
+          fi
+          echo "open-batch map: $entries entries, $covered of the $live heads listed last, $bytes bytes; restored ${before:-unknown}, newest save ${newest:-none}"
+          # known state: compared with what this job restored, counted against today's heads (the heads a save covered
+          # close and leave it, so a save's -n is only an upper bound), and with the newest save when another job saved
+          # since this job's restore; unknown state: 90% of the heads
+          if [[ $before =~ ^[0-9]+$ && $newest != "?" ]]; then
+            if [[ -z $newest ]]; then (( covered > before )) && ok=1 || ok=0; why="no save yet: more than the $before restored needed"
+            elif [[ -n $MATCHED && $k == "$MATCHED" ]]; then (( covered > before )) && ok=1 || ok=0; why="the newest save is the one restored: more than its $before heads still listed needed"
+            else (( covered > before && covered > newest )) && ok=1 || ok=0; why="more than the $before restored and the newest save's $newest needed"
+            fi
+          else (( covered * 10 >= live * 9 )) && ok=1 || ok=0; why="restore, restored heads or newest save unknown: 90% of the heads needed"
+          fi
+          if (( ok )); then echo "save=1" >> "$GITHUB_OUTPUT"; echo "key=$KEY-n$covered" >> "$GITHUB_OUTPUT"; echo "open-batch map: saved ($why)"
+          else echo "open-batch map: not saved ($why)"; fi
+      - uses: actions/cache/save@v4
+        id: open_map_save
+        if: ${{ always() && steps.open_map.outputs.save == '1' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        with:
+          path: /mnt/oma/open-map
+          key: ${{ steps.open_map.outputs.key }}
+      - name: Drop older open-batch map saves
+        if: ${{ always() && steps.open_map.outputs.drop == '1' && (!cancelled() || steps.open_map_save.outcome == 'success') }}
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # main's saves only (ref), newest first, page by page; all but the newest 3 deleted, within 90 seconds (GitHub
+          # deletes caches one id at a time; another job deleting the same id at once is harmless)
+          end=$(( $(date +%s) + 90 )); ids=""
+          for page in 1 2 3 4 5; do
+            (( $(date +%s) < end )) || break
+            got=$(timeout 30 gh api -X GET "repos/${{ github.repository }}/actions/caches" -f key=oma-open-map-v3- -f ref=refs/heads/main \
+              -f sort=created_at -f direction=desc -f per_page=100 -f page=$page --jq '.actions_caches[].id') || break
+            ids="$ids $got"; (( $(wc -w <<< "$got") == 100 )) || break
+          done
+          ids=$(tr ' ' '\n' <<< "$ids" | grep -E '^[0-9]+$' | tail -n +4) || true
+          dropped=0
+          for id in $ids; do
+            [[ $id =~ ^[0-9]+$ ]] && (( $(date +%s) < end )) || break
+            timeout 20 gh api -X DELETE "repos/${{ github.repository }}/actions/caches/$id" > /dev/null 2>&1 && dropped=$(( dropped + 1 ))
+          done
+          echo "older open-batch map saves dropped: $dropped"
